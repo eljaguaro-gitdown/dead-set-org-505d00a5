@@ -169,6 +169,17 @@ async function runTap(browser, proxyUrl, tap) {
       mediaAt = clickedAt === null ? null : Date.now() - clickedAt;
     }
   });
+  // The index and Archive requests around the tap, relative to the click
+  // (negative: asked during page load). Printed under a failed tap, so a
+  // failure on the runner can be read as "the index read hung" or "the
+  // Archive refused" instead of guessed at (bench run 7, 2026-12-20).
+  const net = [];
+  const netOpen = new Map();
+  const netKind = (u) => (/\/rest\/v1\/tape_index\?/.test(u) ? "idx" : /archive\.org\/advancedsearch/.test(u) ? "srch" : /archive\.org\/metadata\//.test(u) ? "meta" : null);
+  page.on("request", (q) => { const k = netKind(q.url()); if (k) { const e = { k, at: clickedAt === null ? null : Date.now() - clickedAt, t0: Date.now() }; netOpen.set(q, e); net.push(e); } });
+  const netEnd = (q, how) => { const e = netOpen.get(q); if (!e) return; e.ms = Date.now() - e.t0; e.how = how; netOpen.delete(q); };
+  page.on("requestfinished", async (q) => { const res = await q.response().catch(() => null); netEnd(q, res ? res.status() : "done"); });
+  page.on("requestfailed", (q) => netEnd(q, (q.failure()?.errorText || "failed").replace(/^net::/, "")));
   page.on("console", (m) => { if (m.type() === "error" || /NotSupportedError|NotAllowedError|MediaError|HTML5 audio error/.test(m.text())) consoleErrors.push(m.text().slice(0, 200)); });
   page.on("pageerror", (e) => consoleErrors.push(`pageerror: ${String(e).slice(0, 200)}`));
   const result = { id: tap.id, surface: tap.surface, title: tap.title, showDate: tap.showDate };
@@ -209,6 +220,7 @@ async function runTap(browser, proxyUrl, tap) {
       oops: document.querySelector("[data-playback-oops]")?.textContent?.replace(/\s+/g, " ").trim().slice(0, 160) ?? null,
     }));
     result.mediaUrl = mediaUrl;
+    result.net = net.map((e) => ({ k: e.k, at: e.at ?? -Math.max(0, clickedAt - e.t0), ms: e.ms ?? null, how: e.how ?? "pending" }));
     // Click to the player's first request for audio: the part of a tap that
     // is the app's alone (index read, resolve), before the media stack starts.
     result.mediaAtMs = mediaAt;
@@ -312,6 +324,7 @@ async function main() {
       const sound = r.taps?.find((x) => x.event === "play_first_sound");
       const failed = r.taps?.find((x) => x.event === "play_failed");
       process.stderr.write(`[${results.length}/${corpus.length}] w${w} ${tap.surface.padEnd(18)} ${String(tap.title).slice(0, 22).padEnd(22)} ${tap.showDate ?? "          "} ${sound ? `sound ${sound.ms}ms` : failed ? `FAILED ${failed.kind}@${failed.stage} ${failed.ms}ms` : r.benchError ? `BENCH ${r.benchError.slice(0, 60)}` : "no answer"} | media@${r.mediaAtMs ?? "-"} ctl ${r.controlMs ?? "-"} ack ${r.marks?.ack ?? "-"} crate ${r.marks?.crate ?? "-"}\n`);
+      if (failed && r.net?.length) process.stderr.write(`    net ${r.net.slice(0, 14).map((e) => `${e.k}@${e.at}:${e.how === "pending" ? "pending" : `${e.ms}ms/${e.how}`}`).join(" ")}\n`);
     }
   }));
   await browser.close();
