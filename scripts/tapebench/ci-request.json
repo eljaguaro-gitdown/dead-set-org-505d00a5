@@ -1,7 +1,9 @@
 {
-  "why": "Request a TapeBench run on a GitHub runner by editing this file and pushing (see .github/workflows/tapebench.yml). 2026-12-20: fresh baseline on current main (f5db045, plus the /versions share fix). The bench has not run since 2026-11-07 (run 42335588642, 941532b), so the tape desk's matcher fixes and everything after the sprint are unmeasured. Same seeded 60-tap sample per profile as that run, so the two compare tap for tap.",
+  "why": "Request a TapeBench run on a GitHub runner by editing this file and pushing (see .github/workflows/tapebench.yml). 2026-12-20, second run: before/after on ONE runner for the late tape-index fix. Run 6 (baseline, same day) lost 15 taps on nights the index knew: its read missed the 1.2 s budget, the answer was dropped, and the Archive lookup that replaced it timed out. The Archive's own speed drifts between runs (run 6's bare-audio floor was 1.5x Nov 7's), so the live build (999cb59) and this branch alternate in the same job rather than being compared across days. Same seeded 60-tap sample as runs 5 and 6, so all four compare tap for tap.",
   "runs": [
-    { "profile": "webkit-iphone", "sample": 60, "workers": 2, "note": "BASELINE 2026-12-20: main f5db045 + share fix" },
-    { "profile": "chromium-iphone", "sample": 60, "workers": 2, "note": "BASELINE 2026-12-20: main f5db045 + share fix" }
+    { "profile": "chromium-iphone", "sample": 60, "workers": 2, "build": { "sha": "999cb59" }, "note": "BEFORE: live 999cb59" },
+    { "profile": "chromium-iphone", "sample": 60, "workers": 2, "note": "AFTER: late index answer raced, not dropped" },
+    { "profile": "webkit-iphone", "sample": 60, "workers": 2, "build": { "sha": "999cb59" }, "note": "BEFORE: live 999cb59" },
+    { "profile": "webkit-iphone", "sample": 60, "workers": 2, "note": "AFTER: late index answer raced, not dropped" }
   ]
 }
