@@ -2,7 +2,28 @@
 
 Resume file. A fresh session reads this and DECISIONS.md and continues.
 
-## Where we are (2026-11-07, branch `claude/dead-set-playback-sprint-k87tl2`)
+## Where we are (2026-12-20)
+
+**Live:** `3e4f9ba` (published 11:36 UTC). It keeps a tape-index answer that misses its 1.2 s budget and races it against the Archive lookup, instead of dropping it (#177). The iOS app gets this only with the next build after 35.
+
+**Runner results, chromium-iphone, same seeded 60-tap sample** (success = night has a tape → sound ≤ 15 s; p90 is over taps that sounded):
+
+| Run | When (UTC) | Build | Success | p90 | Floor p50 |
+|---|---|---|---|---|---|
+| 6 | 10:13 | 7ff2bb0 (old index code) | 37/52 | 5.84 s | 3.63 s |
+| 7 | 10:52 | 999cb59 before / 28cef69 after | 37/52 → 36/52 | 5.91 → 5.78 s | 3.78 / 3.03 s |
+| 9 | 11:54 | 999cb59 / live, interleaved B A B A | 50, 51 / 51, 52 of 52 | 5.85, 5.65 → 3.76, 3.55 s | 3.25–5.28 s |
+
+Run 7's ~70% was the hour, not the build: the old build scored the same. Run 9, an hour later, put both builds near target. There the live code lost 1 tap of 104 against the old code's 3, and cut the p90 of sounded taps by about 2 s. The median of sounded taps was 0.3–0.4 s higher on the live code (1.99/1.67 s against 2.31/2.13 s), which is inside the run-to-run spread (the two old-build runs differ by 0.32 s).
+
+**What still fails, from run 9's `net` lines** (run.mjs prints the index and Archive requests under every failed tap): all six failures share one shape. The tap's own index read stalled for 7–11 s while every index read around it answered in 0.2–0.3 s. In five of the six, the Archive search was aborted at its 4 s cap in the same window, and nothing else completed between. Both legs stalled together, so this looks like the runner's network rather than the app; a second index request would probably have stalled too. The old code loses such a tap at 5.2 s (`unreachable@lookup`). The live code waits for the late read and loses it at 7.0–7.6 s, or as `timeout@lookup` when the read takes longer than the 7.6 s ceiling. That ceiling case is the signature run 7 showed nine times on the after build.
+
+**Bench practice learned today:**
+
+- One before/after pair per job is not enough to call a regression. Two taps that "regressed on both engines" in run 7 were the same network stalls landing on different taps. Interleave two pairs (B A B A) and read the `net` lines before reasoning about code.
+- GitHub's `paths` filter does not exclude a force-push. Restarting a `claude/**` branch from main started a full bench run (run 8, cancelled) although `ci-request.json` was byte-identical to the old tip.
+
+## Where we were (2026-11-07, branch `claude/dead-set-playback-sprint-k87tl2`)
 
 **How the gate is judged now** (owner decision, DECISIONS.md 2026-11-07):
 
