@@ -14,12 +14,22 @@
  * a tap slower than it was without one: past INDEX_BUDGET_MS the answer is
  * "miss", and the live lookup starts.
  *
+ * A read past its budget is not thrown away, though. It used to be: the
+ * answer still on its way was dropped and the tap went to the Archive, which
+ * is slower and more fragile than the read it abandoned. On TapeBench run 6
+ * (2026-12-20) eight taps whose night WAS indexed failed exactly like that —
+ * 1.2 s of index budget, then the Archive search's 4 s abort, "unreachable"
+ * at 5.2 s — while the index row naming the track arrived somewhere in
+ * between. Now the late read races the live lookup (`preferLateHit`): a late
+ * hit wins, and a live answer still wins when it comes first. The late read
+ * is also kept for the next tap rather than asked again.
+ *
  * Error contract: same as findRecordingForDate, which `findNight` wraps — it
  * throws when the Archive could not be asked and resolves null only for an
  * answer ("no tape of this night carries the song"). The index never throws.
  */
 import { supabase } from "@/integrations/supabase/client";
-import { findArchiveRecording, findRecordingForDate, primeMirrorRoots, type ArchiveResult } from "@/lib/archiveOrg";
+import { findArchiveRecording, findRecordingForDate, primeMirrorRoots, NIGHT_BUDGET_MS, type ArchiveResult } from "@/lib/archiveOrg";
 
 export interface IndexRow {
   song_id: string;
@@ -45,8 +55,15 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 const db = supabase as unknown as { from: (t: string) => any };
-const nightCache = new Map<string, Promise<IndexRow[] | null>>();
-const songDefaultCache = new Map<string, Promise<IndexRow | null>>();
+/**
+ * One read of the index, unbudgeted: the budget is applied by whoever waits
+ * on it, so a read that misses one tap's budget can still answer that tap
+ * late (see preferLateHit) and serve the next tap from memory. `undefined`
+ * means the read failed, which is never remembered.
+ */
+interface Read<T> { raw: Promise<T | undefined>; started: number; settled: boolean }
+const nightCache = new Map<string, Read<IndexRow[]>>();
+const songDefaultCache = new Map<string, Read<IndexRow | null>>();
 const asked = new Set<string>();
 /** Answers already in hand, for the screen to read synchronously. */
 const settledNights = new Map<string, IndexRow[] | null>();
@@ -63,27 +80,83 @@ const withBudget = <T,>(p: PromiseLike<T>, fallback: T, ms = INDEX_BUDGET_MS): P
     new Promise<T>((r) => setTimeout(() => r(fallback), ms)),
   ]);
 
+/**
+ * Start a read and keep it under `k`. A failed read leaves the cache, so the
+ * next tap asks again; a read that answers, however late, stays.
+ */
+function startRead<T>(cache: Map<string, Read<T>>, k: string, query: () => Promise<T | undefined>, onRows?: (rows: T) => void): Read<T> {
+  const r: Read<T> = { raw: query().catch(() => undefined), started: Date.now(), settled: false };
+  cache.set(k, r);
+  void r.raw.then((v) => {
+    r.settled = true;
+    if (v === undefined) { if (cache.get(k) === r) cache.delete(k); }
+    else onRows?.(v);
+  });
+  return r;
+}
+
+/**
+ * The read for `k`, reusing one in flight. A read still unanswered after a
+ * whole night's budget is treated as dead and asked again: supabase-js sets
+ * no timeout of its own, and a hung request must not hold the key forever.
+ */
+function readFor<T>(cache: Map<string, Read<T>>, k: string, query: () => Promise<T | undefined>, onRows?: (rows: T) => void): Read<T> {
+  const r = cache.get(k);
+  if (r && (r.settled || Date.now() - r.started < NIGHT_BUDGET_MS)) return r;
+  return startRead(cache, k, query, onRows);
+}
+
+/**
+ * What a read that missed its budget says when it does answer, for as long
+ * as the night's own budget allows (counted from when the read began).
+ * null when there is no such read to wait on.
+ */
+function lateAnswer<T>(r: Read<T> | undefined): Promise<T | null> | null {
+  if (!r) return null;
+  const left = NIGHT_BUDGET_MS - (Date.now() - r.started);
+  if (left <= 0) return null;
+  return withBudget(r.raw.then((v) => (v === undefined ? null : v)), null, left);
+}
+
+/**
+ * The live lookup's answer, unless the index's late answer names a tape
+ * first. `found(v)` says whether a live answer settles the question (it
+ * found the track); one that does not (no track, or a throw: could not ask)
+ * waits for the late read, which can still name the tape, and stands if it
+ * does not. A late `null` never overrides anything — it only means the index
+ * had nothing to add. Live's rejection is always handled here, so a lookup
+ * that loses the race cannot surface as an unhandled rejection.
+ */
+export function preferLateHit<T>(live: Promise<T>, late: Promise<T | null>, found: (v: T) => boolean): Promise<T> {
+  const lateHit = late.catch(() => null);
+  return new Promise<T>((resolve, reject) => {
+    let done = false;
+    const finish = (f: () => void) => { if (!done) { done = true; f(); } };
+    void lateHit.then((hit) => { if (hit !== null) finish(() => resolve(hit)); });
+    live.then(
+      (v) => {
+        if (found(v)) finish(() => resolve(v));
+        else void lateHit.then((hit) => finish(() => resolve(hit ?? v)));
+      },
+      (e) => { void lateHit.then((hit) => finish(() => (hit !== null ? resolve(hit) : reject(e)))); },
+    );
+  });
+}
+
+const nightQuery = (songId: string, day: string) => async (): Promise<IndexRow[] | undefined> => {
+  const { data, error } = await db.from("tape_index").select(COLS).eq("song_id", songId).eq("show_date", day);
+  return error || !Array.isArray(data) ? undefined : (data as IndexRow[]);
+};
+
 /** The index's rows for a night, or null when the index could not be read in budget. */
 export function readNight(songId: string, showDate: string): Promise<IndexRow[] | null> {
   const day = (showDate || "").slice(0, 10);
   if (!UUID.test(songId) || !DAY.test(day)) return Promise.resolve(null);
   const k = keyOf(songId, day);
-  const hit = nightCache.get(k);
-  if (hit) return hit;
-  const p = withBudget(
-    (async () => {
-      const { data, error } = await db.from("tape_index").select(COLS).eq("song_id", songId).eq("show_date", day);
-      if (error || !Array.isArray(data)) return null;
-      return data as IndexRow[];
-    })(),
-    null,
-  ).then((rows) => {
-    if (rows === null) nightCache.delete(k); // a failed read is not remembered
-    else remember(k, rows);
-    return rows;
-  });
-  nightCache.set(k, p);
-  return p;
+  const r = readFor(nightCache, k, nightQuery(songId, day), (rows) => remember(k, rows));
+  // A prefetch in flight is waited on under the same budget as a read of
+  // its own. It used to be returned bare, with no budget at all.
+  return withBudget(r.raw.then((v) => (v === undefined ? null : v)), null);
 }
 
 /**
@@ -98,22 +171,17 @@ export function prefetchNights(keys: Array<{ songId: string; showDate: string | 
   const songIds = [...new Set(want.map((k) => k.songId))];
   const days = [...new Set(want.map((k) => k.day))];
   const batch = (async () => {
-    try {
-      const { data, error } = await db.from("tape_index").select(COLS).in("song_id", songIds).in("show_date", days);
-      return error || !Array.isArray(data) ? null : (data as IndexRow[]);
-    } catch {
-      return null;
-    }
-  })();
+    const { data, error } = await db.from("tape_index").select(COLS).in("song_id", songIds).in("show_date", days);
+    return error || !Array.isArray(data) ? undefined : (data as IndexRow[]);
+  })().catch(() => undefined);
   for (const k of want) {
     const key = keyOf(k.songId, k.day);
-    const p = batch.then((rows) => {
-      if (rows === null) { nightCache.delete(key); return null; }
-      const mine = rows.filter((r) => r.song_id === k.songId && r.show_date.slice(0, 10) === k.day);
-      remember(key, mine);
-      return mine;
-    });
-    nightCache.set(key, p);
+    startRead(
+      nightCache,
+      key,
+      () => batch.then((rows) => rows?.filter((r) => r.song_id === k.songId && r.show_date.slice(0, 10) === k.day)),
+      (mine) => remember(key, mine),
+    );
   }
 }
 
@@ -161,7 +229,12 @@ const toResult = (row: IndexRow): ArchiveResult => {
 export type IndexAnswer =
   | { kind: "hit"; result: ArchiveResult }
   | { kind: "none"; why: "no_tape" | "no_match" }
-  | { kind: "miss" };
+  /**
+   * `late`: the read missed its budget and is still on its way. It resolves
+   * to the hit if the index does name a tape when it answers, else null.
+   * Race it against the live lookup with preferLateHit; never wait on it alone.
+   */
+  | { kind: "miss"; late?: Promise<ArchiveResult | null> };
 
 /**
  * What the index says about a song on a night, preferring a recording the
@@ -170,8 +243,24 @@ export type IndexAnswer =
 export async function askIndex(songId: string | null | undefined, showDate: string | null | undefined, storedIdentifier?: string | null): Promise<IndexAnswer> {
   if (!songId || !showDate) return { kind: "miss" };
   const rows = await readNight(songId, showDate);
-  if (!rows || rows.length === 0) {
-    if (rows) requestIndexing(songId, showDate, storedIdentifier);
+  if (rows === null) {
+    const late = lateAnswer(nightCache.get(keyOf(songId, showDate.slice(0, 10))));
+    if (!late) return { kind: "miss" };
+    return {
+      kind: "miss",
+      late: late.then((r) => {
+        if (!r) return null;
+        const a = answerFrom(r, songId, showDate, storedIdentifier);
+        return a.kind === "hit" ? a.result : null;
+      }),
+    };
+  }
+  return answerFrom(rows, songId, showDate, storedIdentifier);
+}
+
+function answerFrom(rows: IndexRow[], songId: string, showDate: string, storedIdentifier?: string | null): IndexAnswer {
+  if (rows.length === 0) {
+    requestIndexing(songId, showDate, storedIdentifier);
     return { kind: "miss" };
   }
   if (storedIdentifier) {
@@ -205,27 +294,30 @@ export async function findNight(songTitle: string, showDate: string, songId?: st
   const a = await askIndex(songId, showDate);
   if (a.kind === "hit") return a.result;
   if (a.kind === "none") return null;
-  return findRecordingForDate(songTitle, showDate);
+  const live = findRecordingForDate(songTitle, showDate);
+  return a.late ? preferLateHit(live, a.late, (v) => !!v?.directTrackUrl) : live;
 }
 
 /** The song's undated answer — the generic search, ahead of time. */
 export async function findSongDefault(songTitle: string, songId?: string | null): Promise<ArchiveResult | null> {
-  if (songId && UUID.test(songId)) {
-    let p = songDefaultCache.get(songId);
-    if (!p) {
-      p = withBudget(
-        (async () => {
-          const { data, error } = await db.from("tape_index").select(COLS).eq("song_id", songId).eq("is_song_default", true).limit(1);
-          return !error && Array.isArray(data) && data[0] ? (data[0] as IndexRow) : null;
-        })(),
-        null,
-      );
-      songDefaultCache.set(songId, p);
-    }
-    const row = await p;
-    if (row?.track_url) return toResult(row);
+  if (!songId || !UUID.test(songId)) return findArchiveRecording(songTitle);
+  const r = readFor(songDefaultCache, songId, async () => {
+    const { data, error } = await db.from("tape_index").select(COLS).eq("song_id", songId).eq("is_song_default", true).limit(1);
+    return error || !Array.isArray(data) ? undefined : ((data[0] as IndexRow | undefined) ?? null);
+  });
+  const asResult = (row: IndexRow | null | undefined) => (row?.track_url ? toResult(row) : null);
+  const row = await withBudget(r.raw, undefined);
+  if (row !== undefined || r.settled) {
+    // Answered in budget (or failed outright): the index has said all it will.
+    const hit = asResult(row);
+    return hit ?? findArchiveRecording(songTitle);
   }
-  return findArchiveRecording(songTitle);
+  // Past budget and still on its way: the generic search starts now, and the
+  // index can still beat it. findArchiveRecording swallows its own failures
+  // into null, so a late row also rescues a search that could not ask.
+  const late = lateAnswer(r);
+  const live = findArchiveRecording(songTitle);
+  return late ? preferLateHit(live, late.then(asResult), (v) => !!v?.directTrackUrl) : live;
 }
 
 /**

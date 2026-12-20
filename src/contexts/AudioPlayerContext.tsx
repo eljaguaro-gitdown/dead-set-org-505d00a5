@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, useCallback, useRef, useEffect, useMemo, type ReactNode } from "react";
-import { archiveKeyDate, archiveMirrorUrls, findArchiveRecording, findRecordingForDate, findTrackInRecordingDetailed } from "@/lib/archiveOrg";
+import { archiveKeyDate, archiveMirrorUrls, findArchiveRecording, findRecordingForDate, findTrackInRecordingDetailed, type ArchiveResult } from "@/lib/archiveOrg";
 import { audioDebug } from "@/lib/audioDebug";
 import {
   startPlayEvent,
@@ -17,7 +17,7 @@ import {
 import { NativeEngine } from "@/lib/player/nativeEngine";
 import { isNativeApp } from "@/lib/nativeApp";
 import { captureAudioEvent, archiveIdentifierFromUrl } from "@/lib/player/audioInstrumentation";
-import { askIndex, findNight, findSongDefault } from "@/lib/tapeIndex";
+import { askIndex, findNight, findSongDefault, preferLateHit } from "@/lib/tapeIndex";
 import { abandonPendingTap, activeTap, beginTap, claimTap, recentGesture, subscribeTaps, tapAge, tapFailed, tapFirstSound, tapSlot, tapStage, surfaceFromPath, waitingTap, type Tap, type TapStage } from "@/lib/player/tapTelemetry";
 import { findSureThing, isPlanBEnabled, PLAN_B_AFTER_MS, PLAN_B_PREFETCH_MS, type PlanBReason } from "@/lib/player/planB";
 import { captureEvent } from "@/lib/posthog";
@@ -1029,36 +1029,62 @@ export const AudioPlayerProvider = ({ children }: { children: ReactNode }) => {
     // A night the index KNOWS has no tape is answered here too — but only
     // for a slot that names no recording of its own.
     const night = archiveKeyDate(slot.version?.show_date);
+    const indexed = (r: ArchiveResult, n: string): PlayableSlot => ({
+      ...slot,
+      version: {
+        ...(slot.version ?? SYNTHETIC_VERSION_DEFAULTS),
+        id: slot.version?.id ?? "",
+        song_id: slot.song.id,
+        show_date: n,
+        archive_org_url: slot.version?.archive_org_url ?? r.url,
+        venue: slot.version?.venue ?? null,
+      } as NotableVersion,
+      directTrackUrl: r.directTrackUrl ?? null,
+      streamUrl: r.streamUrl ?? null,
+    });
+    let late: Promise<ResolveOutcome | null> | null = null;
     if (night) {
       const storedId = slot.version?.archive_org_url?.match(/archive\.org\/details\/([^/?#]+)/)?.[1] ?? null;
       const a = await askIndex(slot.song.id, night, storedId);
       if (a.kind === "hit") {
         audioDebug.log("resolve", "tape index hit", { song: slot.song.title, date: night, stream: !!a.result.streamUrl });
-        return ok({
-          ...slot,
-          version: {
-            ...(slot.version ?? SYNTHETIC_VERSION_DEFAULTS),
-            id: slot.version?.id ?? "",
-            song_id: slot.song.id,
-            show_date: night,
-            archive_org_url: slot.version?.archive_org_url ?? a.result.url,
-            venue: slot.version?.venue ?? null,
-          } as NotableVersion,
-          directTrackUrl: a.result.directTrackUrl ?? null,
-          streamUrl: a.result.streamUrl ?? null,
-        });
+        return ok(indexed(a.result, night));
       }
       if (a.kind === "none" && !storedId) {
         audioDebug.log("resolve", "tape index: no tape of this night carries the song", { song: slot.song.title, date: night, why: a.why });
         stageFor(slot, a.why === "no_match" ? "match" : "lookup");
         return absent();
       }
+      // The read missed its budget and is still on its way. It used to be
+      // dropped here, and a tap whose night WAS indexed went on to read the
+      // stored tape from the Archive (media at 9-11 s on TapeBench run 6).
+      // Now it races the live legs below: whichever names the track first.
+      if (a.kind === "miss" && a.late) {
+        late = a.late.then((r) => {
+          if (!r) return null;
+          audioDebug.log("resolve", "tape index hit (late)", { song: slot.song.title, date: night, stream: !!r.streamUrl });
+          return ok(indexed(r, night));
+        });
+      }
     }
+    if (!late) return resolveLive(slot, night, (st) => stageFor(slot, st));
+    // Once the late hit has won, the live leg is still running and must not
+    // relabel the tap's stage (it would overwrite "redirect" with "metadata").
+    let lost = false;
+    const won = late.then((o) => { if (o) lost = true; return o; });
+    return preferLateHit(resolveLive(slot, night, (st) => { if (!lost) stageFor(slot, st); }), won, (o) => !!o.slot);
+  };
 
+  /**
+   * Everything after the tape index: the slot's stored tape, then its named
+   * night, then the generic search. `stage` labels the tap's current leg; it
+   * goes quiet when a late index answer has already won (see resolveSlot).
+   */
+  const resolveLive = async (slot: PlayableSlot, night: string | null, stage: (st: TapStage) => void): Promise<ResolveOutcome> => {
     if (slot.version?.archive_org_url && !slot.directTrackUrl) {
       // Has a specific show URL — find the track WITHIN that recording
       audioDebug.log("resolve", "findTrackInRecording", { url: slot.version.archive_org_url, song: slot.song.title });
-      stageFor(slot, "metadata");
+      stage("metadata");
       // Detailed, not the plain one: a 5xx or a dead connection makes
       // fetchMetadataWithFallback return a FAILED result rather than throwing,
       // so a `catch` here could never see it. That is why the first version of
@@ -1097,7 +1123,7 @@ export const AudioPlayerProvider = ({ children }: { children: ReactNode }) => {
         return ok({ ...slot, directTrackUrl: directUrl });
       }
       // Read the tape, no track matched: the matcher is the leg that failed.
-      if (!trackUnreachable) stageFor(slot, "match");
+      if (!trackUnreachable) stage("match");
 
       // The stored recording does not contain this song. That happens because
       // a stored archive URL is not evidence of anything: ai-deadhead took
@@ -1114,7 +1140,7 @@ export const AudioPlayerProvider = ({ children }: { children: ReactNode }) => {
       let healUnreachable = false;
       if (night) {
         audioDebug.log("resolve", "stored tape lacks the song — re-resolving the night", { song: slot.song.title, date: night }, "warn");
-        stageFor(slot, "lookup");
+        stage("lookup");
         try {
           const dated = await findNight(slot.song.title, night, slot.song.id);
           if (dated?.directTrackUrl) {
@@ -1129,7 +1155,7 @@ export const AudioPlayerProvider = ({ children }: { children: ReactNode }) => {
           // findRecordingForDate THROWS on a failed request, deliberately, so
           // this is "could not ask", never "the song is not here".
           healUnreachable = true;
-          if (isArchiveUnreachable(e)) stageFor(slot, "metadata");
+          if (isArchiveUnreachable(e)) stage("metadata");
           audioDebug.log("resolve", "night re-resolve failed", { song: slot.song.title, error: String(e) }, "warn");
         }
       }
@@ -1145,7 +1171,7 @@ export const AudioPlayerProvider = ({ children }: { children: ReactNode }) => {
       // unreadable stored tape is a metadata failure even after the night
       // search answered with nothing, and a read tape with no match is the
       // matcher's answer however the heal went.
-      if (!healUnreachable) stageFor(slot, trackUnreachable ? "metadata" : "match");
+      if (!healUnreachable) stage(trackUnreachable ? "metadata" : "match");
       return healUnreachable || trackUnreachable ? unreachable() : absent();
     }
 
@@ -1165,7 +1191,7 @@ export const AudioPlayerProvider = ({ children }: { children: ReactNode }) => {
     let nightUnreachable = false;
     if (namedNight) {
       audioDebug.log("resolve", "findRecordingForDate", { song: slot.song.title, date: namedNight });
-      stageFor(slot, "lookup");
+      stage("lookup");
       // findRecordingForDate THROWS on a failed request, deliberately, to keep
       // "could not ask the Archive" distinct from "no tape of this night
       // circulates" — and it caches neither. Its sibling findArchiveRecording
@@ -1192,11 +1218,11 @@ export const AudioPlayerProvider = ({ children }: { children: ReactNode }) => {
         }
         audioDebug.log("resolve", "no tape found for named night", { song: slot.song.title, date: namedNight }, "warn");
         // The night was searched and its tapes read; none carried the song.
-        if (dated) stageFor(slot, "match");
+        if (dated) stage("match");
       } catch (e) {
         nightUnreachable = true;
         // The search answered and a tape would not: that leg, not the search.
-        if (isArchiveUnreachable(e)) stageFor(slot, "metadata");
+        if (isArchiveUnreachable(e)) stage("metadata");
         audioDebug.log(
           "resolve",
           "named-night lookup failed — treating as unresolved, not as 'no tape'",
@@ -1211,7 +1237,7 @@ export const AudioPlayerProvider = ({ children }: { children: ReactNode }) => {
 
     // No archive URL and no night — a generic search is all that is left.
     audioDebug.log("resolve", "findArchiveRecording (generic search)", { song: slot.song.title });
-    stageFor(slot, "lookup");
+    stage("lookup");
     const result = await findSongDefault(slot.song.title, slot.song.id);
     if (result?.directTrackUrl) {
       return ok({

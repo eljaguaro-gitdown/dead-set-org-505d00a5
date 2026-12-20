@@ -3,8 +3,9 @@ import { Headphones } from "lucide-react";
 /**
  * Field tap health, from the tap telemetry via admin-users (taps.ts there).
  * The playback sprint's field gate: once there are more than 100 taps in a
- * rolling 7 days, success ≥ 97% and tap-to-sound p90 ≤ 3.5 s. Below that the
- * card says the numbers are a smoke signal. Unanswered shows "—", never 0.
+ * rolling 30 days (FIELD_WINDOW_DAYS in taps.ts; 7 until 2026-12-20), success
+ * ≥ 97% and tap-to-sound p90 ≤ 3.5 s. Below that the card says the numbers
+ * are a smoke signal. Unanswered shows "—", never 0.
  */
 export interface TapHealth {
   taps: number;
@@ -44,7 +45,7 @@ const AdminTapHealth = ({ taps, loading }: { taps: TapHealth | null; loading: bo
     <div className="bg-card border border-border rounded-lg overflow-hidden" data-tap-health>
       <div className="px-4 py-3 border-b border-border flex items-center gap-2">
         <Headphones className="w-4 h-4 text-muted-foreground" />
-        <h2 className="font-display text-sm text-card-foreground">Tap to sound (7d)</h2>
+        <h2 className="font-display text-sm text-card-foreground">Tap to sound (30d)</h2>
       </div>
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 p-4">
         {([
@@ -64,7 +65,7 @@ const AdminTapHealth = ({ taps, loading }: { taps: TapHealth | null; loading: bo
         {!loading && !taps
           ? "Tap health unavailable: PostHog didn't answer."
           : shown && !taps.enoughToJudge
-            ? `Under 100 taps this week: a smoke signal, not a rate. Target once past 100: ≥ 97% and p90 ≤ 3.5 s.`
+            ? `Under 100 taps in 30 days: a smoke signal, not a rate. Target once past 100: ≥ 97% and p90 ≤ 3.5 s.`
             : meets === null
               ? "Target: ≥ 97% sound within 15 s and p90 ≤ 3.5 s, over 100+ taps."
               : meets
