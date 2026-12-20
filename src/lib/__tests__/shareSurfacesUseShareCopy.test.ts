@@ -183,6 +183,22 @@ describe("every share surface gets its copy from shareCopy", () => {
     expect(offenders).toEqual([]);
   });
 
+  /**
+   * A cheap first net, not the proof: the proof is VersionPicker.test.tsx,
+   * which renders the page and reads the url the share sheet was handed.
+   * Inside the iOS app the page's origin is capacitor://localhost, so a link
+   * built from it opens nothing and WebKit's share sheet refuses it outright.
+   * A surface that shares anything must build its link from siteUrl().
+   */
+  it("no share surface builds its link from the page's own origin", () => {
+    const offenders = files.filter((f) => {
+      const src = stripComments(readSource(f));
+      const shares = /navigator\.share\b|clipboard\.writeText|shareToInstagram\(/.test(src);
+      return shares && /location\s*\.\s*(origin|host\b|hostname|protocol)|location\.href/.test(src);
+    });
+    expect(offenders).toEqual([]);
+  });
+
   it("ShareDropdown requires `share` and keeps no fallback", () => {
     const src = readSource("src/components/ShareDropdown.tsx");
     // Typed as SharePayload rather than a structural copy, which could drift

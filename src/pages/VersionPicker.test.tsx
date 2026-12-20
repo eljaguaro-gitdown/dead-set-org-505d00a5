@@ -62,6 +62,15 @@ vi.mock("@/lib/archiveOrg", () => ({
   findManyArchiveRecordings: (...a: unknown[]) => findManyArchiveRecordings(...a),
 }));
 
+const shareToInstagram = vi.fn(async (..._a: unknown[]) => undefined);
+vi.mock("@/lib/instagramShare", () => ({
+  shareToInstagram: (...a: unknown[]) => shareToInstagram(...a),
+}));
+vi.mock("@/lib/versionsShareCard", () => ({
+  renderVersionsCard: () => null,
+  loadCardFonts: async () => undefined,
+}));
+
 const toastError = vi.fn();
 const toastInfo = vi.fn();
 const toastInfoOptions = vi.fn();
@@ -239,6 +248,64 @@ describe("VersionPicker — signed in", () => {
     fireEvent.click(await screen.findByRole("button", { name: /share/i }));
     await waitFor(() => expect(writeText).toHaveBeenCalled());
     expect(screen.queryByText(/Pass it on/i)).not.toBeInTheDocument();
+  });
+});
+
+/**
+ * Reported from the iOS app on 2026-12-20: Share on every /versions/:slug page
+ * said "Couldn't open the share sheet". The link was built from
+ * window.location.origin, which inside the app is capacitor://localhost, and
+ * WebKit's navigator.share rejects any url that is not http(s) with a
+ * TypeError. Every test above stubs `share: undefined`, so the sheet's own
+ * path, and the url it is handed, had never been exercised.
+ *
+ * The mock below refuses a non-http(s) url the way WebKit does, and the
+ * assertions pin the exact url, so they fail on this page's own origin too
+ * (jsdom's is http://localhost:3000): the link must be the public site's
+ * whatever origin the page happens to be served from.
+ */
+describe("VersionPicker — the link it shares is the public site's", () => {
+  const PUBLIC = "https://dead-set.org/versions/shakedown-street";
+
+  const webkitShare = () =>
+    vi.fn(async (data: { url?: string }) => {
+      if (data.url && !/^https?:\/\//.test(data.url)) {
+        throw new TypeError("Type error");
+      }
+    });
+
+  it("hands the share sheet https://dead-set.org, never the page's own origin", async () => {
+    mockUser = { id: "user-1" };
+    const share = webkitShare();
+    Object.assign(navigator, { share, clipboard: undefined });
+    await openPage();
+    fireEvent.click(await screen.findByRole("button", { name: /share/i }));
+    await waitFor(() => expect(share).toHaveBeenCalledTimes(1));
+    expect(share.mock.calls[0][0].url).toBe(PUBLIC);
+    // And the sheet opened: no apology on the page.
+    await act(async () => {});
+    expect(toastError).not.toHaveBeenCalled();
+  });
+
+  it("copies the public link where there is no share sheet", async () => {
+    mockUser = { id: "user-1" };
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.assign(navigator, { clipboard: { writeText }, share: undefined });
+    await openPage();
+    fireEvent.click(await screen.findByRole("button", { name: /share/i }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+    const copied = writeText.mock.calls[0][0] as string;
+    expect(copied.trimEnd().endsWith(PUBLIC)).toBe(true);
+    expect(copied.split("://").length - 1).toBe(1);
+  });
+
+  it("puts the public link in the Instagram caption", async () => {
+    shareToInstagram.mockClear();
+    await openPage();
+    fireEvent.click(await screen.findByRole("button", { name: /share/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /share to instagram/i }));
+    await waitFor(() => expect(shareToInstagram).toHaveBeenCalledTimes(1));
+    expect((shareToInstagram.mock.calls[0][0] as { pageUrl: string }).pageUrl).toBe(PUBLIC);
   });
 });
 
