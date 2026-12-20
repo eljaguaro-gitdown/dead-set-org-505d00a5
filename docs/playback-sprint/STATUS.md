@@ -9,7 +9,7 @@ Resume file. A fresh session reads this and DECISIONS.md and continues.
 - WebKit iPhone latency = the app's share over a bare-`<audio>` floor, p50 ≤ 300 ms and p90 ≤ 1.0 s.
 - The absolute p50 ≤ 1.5 s / p90 ≤ 3.0 s are judged on `chromium-iphone`.
 - Every other row is absolute on both profiles.
-- Field confirmation happens after publish.
+- Field confirmation happens after publish, over a rolling **30 days** since 2026-12-20 (was 7; DECISIONS.md).
 
 **Where the bench runs:** `.github/workflows/tapebench.yml` on a GitHub runner. Edit `scripts/tapebench/ci-request.json` and push. Results are in the job log; the artifact host is unreachable from this sandbox. This sandbox's own egress is below Fast-4G, so local runs are for diagnosis only.
 

@@ -4,9 +4,11 @@
  * sends play_requested, then exactly one of play_first_sound or play_failed.
  *
  * The playback sprint's field confirmation (docs/playback-sprint/STATUS.md):
- * once there are more than 100 instrumented taps in a rolling 7 days, success
- * must hold at ≥ 97% and tap-to-sound p90 at ≤ 3.5 s. Below 100 taps the
- * numbers are a smoke signal, and the card says so.
+ * once there are more than 100 instrumented taps in a rolling 30 days,
+ * success must hold at ≥ 97% and tap-to-sound p90 at ≤ 3.5 s. Below 100 taps
+ * the numbers are a smoke signal, and the card says so. The window was 7 days
+ * until the owner widened it on 2026-12-20 (DECISIONS.md): at the site's
+ * traffic, about 100 taps a MONTH, a week could never reach the minimum.
  *
  * Definitions:
  *   taps      fans' taps: play_requested from any surface but Plan B's own
@@ -18,6 +20,9 @@
  *
  * Free of Deno APIs, like traffic.ts, so Vitest and tsc can load it.
  */
+/** The rolling window the field gate is judged over. The admin card's title says it too. */
+export const FIELD_WINDOW_DAYS = 30;
+
 export const buildTapHealthSql = (externalTrafficWhere: string): string => `
   SELECT
     countIf(event = 'play_requested' AND properties.surface != 'plan_b') AS taps,
@@ -29,7 +34,7 @@ export const buildTapHealthSql = (externalTrafficWhere: string): string => `
     quantileIf(0.9)(toFloat(properties.ms), event = 'play_first_sound' AND properties.surface != 'plan_b') AS p90
   FROM events
   WHERE event IN ('play_requested', 'play_first_sound', 'play_failed')
-    AND timestamp >= now() - INTERVAL 7 DAY
+    AND timestamp >= now() - INTERVAL ${FIELD_WINDOW_DAYS} DAY
     AND ${externalTrafficWhere}`;
 
 export interface TapHealth {

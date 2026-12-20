@@ -204,3 +204,30 @@ Asked with the evidence above. On a GitHub runner:
 | **Field** | After publish, with ≥ 100 taps in 7 days, on the admin card: success ≥ 97% and p90 ≤ 3.5 s, from real iPhones. |
 
 **Exit** is both bench profiles passing, on two full-corpus runs at least 2 h apart. The absolute WebKit numbers are still printed in every report.
+
+## 2026-12-20 — Owner decision: the field row is judged over 30 days, not 7
+
+The site gets about 100 taps a **month**. PostHog over the 30 days to 2026-12-20, with the shared
+external-traffic filter: 92 fans' taps from iPhones and 14 from everything else. A 7-day window could
+not reach the 100-tap minimum, so the field row could never be judged. The owner chose to widen it.
+
+| Where | What is judged |
+|---|---|
+| **Field** | After publish, with ≥ 100 taps in **30 days**, on the admin card: success ≥ 97% and p90 ≤ 3.5 s, from real iPhones. |
+
+The bench rows and the exit rule above are unchanged. In code it is `FIELD_WINDOW_DAYS`
+(`supabase/functions/admin-users/taps.ts`), and the card's title says the same window
+(`src/components/AdminTapHealth.tsx`). `tapHealth.test.ts` checks that the two agree.
+`admin-users` must be redeployed (through the Lovable agent) before the card reads 30 days.
+
+**Two gaps this exposed, both open for the owner.** With 7 days the card never judged, so these
+never showed:
+
+1. **The card does not filter to iPhones.** The decision says "from real iPhones". The query counts
+   every platform. On 2026-12-20 the 30-day card would read 106 taps, 95.2% success: **below
+   target**. On the iPhone taps alone it reads 92 taps, 97.8% (89 of 91 answered), p90 2.0 s, which
+   passes on rate and p90 but is 8 taps short. The gap is mostly one Mac Safari visitor on Dec 4
+   (three `timeout@redirect` taps at 7.6 s and one `unreachable@lookup`).
+2. **The card does not count the iOS app.** The shared filter keeps `$host IN ('dead-set.org',
+   'www.dead-set.org')`. The app's taps arrive as `capacitor://localhost`. Build 35 (uploaded
+   2026-12-20) is the first app build with tap telemetry, and none of its taps will reach this card.
