@@ -6,17 +6,38 @@ Connect, Lovable Cloud, and the Supabase auth config, and a session that reads
 only the repo will draw confident wrong conclusions. That happened repeatedly on
 2026-09-17; the corrections are banked in `CLAUDE.md`.
 
-**Last updated:** 2026-10-26 (builds 30–32, below; build 32 uploaded 05:35 UTC). Before that: 2026-10-02/03.
+**Last updated:** 2026-12-20 (run 32 refused at upload, below). Before that: 2026-10-26 (builds 30–32; build 32 uploaded 05:35 UTC), and 2026-10-02/03.
 **Build 27 was rejected a second time** (2026-09-30), under **5.1.1(v)** (account
 deletion) and **1.2** (user-generated content). The fixes merged to `main` in PR
 #79 (`93a894c`). Builds 29, 30, 31 and **32** have been uploaded since. **32 is the current gated review candidate**: same code as the live web (`6d98516`).
 Submission ID `f8593d8a-e9fc-4a91-a4b5-dabad5b63632`.
 
-## Build 33 — what it should carry (playback sprint, 2026-11-07). NOT built or submitted
+## 2026-12-20: run 32 refused at upload. Build 33 does not exist; the next build is 34
+
+Dispatched on `main` @ `999cb59` (the stamp of `1088b2e`, PR #176), after the web was published
+from the same commit (`web_releases`, 10:12:36 UTC). Gate: `/pre-release` on `7ff2bb0`, which has the same tree as the merge,
+PASS WITH NOTES. Its iOS check found the App Review 1.2 / 5.1.1(v) surfaces byte-identical to build 32.
+
+Run 32 (`50612185461`) archived cleanly (`** ARCHIVE SUCCEEDED **`, `CURRENT_PROJECT_VERSION = 33`).
+**App Store Connect then refused the export:** `403 FORBIDDEN.REQUIRED_AGREEMENTS_MISSING_OR_EXPIRED`,
+"A required agreement is missing or has expired" (`** EXPORT FAILED **`). Nothing was uploaded,
+so build number 33 was never used in App Store Connect. The build number follows `run_number`, so
+the next dispatch (run 33) uploads **build 34**. Leave `BUILD_NUMBER_OFFSET` alone: a skipped number
+is harmless, and changing the offset is how the build-40 near-miss happened (CLAUDE.md).
+
+**Before re-dispatching:** the Apple account holder accepts the pending agreement in App Store
+Connect (Business / Agreements) or at developer.apple.com/account. Only the Account Holder role can.
+A re-run from the same `main` needs no new gate while `main` has no new app code.
+
+Why it matters: build 32 (`6d98516`) is what TestFlight users have. Share on every `/versions/:slug`
+page fails there with "Couldn't open the share sheet" (fixed in #176), and build 32 sends no
+tap telemetry. Everything in the table below is still waiting for this build.
+
+## Build 34 (was planned as 33): what it should carry (playback sprint, 2026-11-07). NOT uploaded
 
 The playback sprint (`docs/playback-sprint/`) changed the shared player, which Capacitor bundles,
-so build 33 carries it once the web release is gated and published. Nobody has dispatched a
-TestFlight build for it. That is the owner's step.
+so this build carries it. The web release carrying it has been live since 2026-11-07, and `main` now
+also carries #176. The first attempt is recorded above.
 
 What reaches the app, and how:
 
@@ -32,8 +53,9 @@ What reaches the app, and how:
 | Preload error not treated as the current track's (`errorTrackIndex`) | **No** | GaplessEngine only. `NativeEngine`'s error event does not name the item (see the failover note in `AudioPlayerContext`) |
 | Mirror failover (PR #138) | **No** | Unchanged: still GaplessEngine-only for the same reason |
 
-Before dispatching build 33, check that the web release carrying these is live (the `/admin` sync
-badge) and that the gate's PASS names the same sha. The App Review surfaces (report, block, delete,
+Before dispatching this build, check that the web release carrying these is live (`web_releases`
+and the live bundle, read in Safari: the `/admin` badge inside the app reports the app's own build)
+and that the gate's PASS names the same sha. The App Review surfaces (report, block, delete,
 terms) are untouched by the sprint.
 
 ## Builds 30–32 — 2026-10-26: start here
