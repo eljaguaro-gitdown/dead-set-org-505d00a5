@@ -3,7 +3,7 @@ import { useParams, useNavigate, useSearchParams, Link } from "react-router-dom"
 import { ArrowLeft, Play, Loader2, Share2, ListMusic, ChevronDown } from "lucide-react";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { SignInInvite } from "@/components/SignInInvite";
-import { shareVersionsCopy, lifespanLine } from "@/lib/shareCopy";
+import { shareVersionsCopy, lifespanLine, siteUrl } from "@/lib/shareCopy";
 import { renderVersionsCard, loadCardFonts } from "@/lib/versionsShareCard";
 import { shareToInstagram } from "@/lib/instagramShare";
 import {
@@ -846,7 +846,9 @@ const VersionPicker = () => {
   /** The share itself, with no gate in front of it. */
   const sendIt = async () => {
     try {
-      const url = `${window.location.origin}/versions/${slug ?? ""}`;
+      // The public site, never window.location: in the iOS app that is
+      // capacitor://localhost, which the share sheet refuses (see siteUrl).
+      const url = siteUrl(`/versions/${slug ?? ""}`);
 
       // A share names what is being passed on. It used to go out as
       // "<song> — the versions" with no body at all, so Franklin's Tower
@@ -904,7 +906,7 @@ const VersionPicker = () => {
         firstPlayed: song.first_played,
         lastPlayed: song.last_played,
       }),
-      pageUrl: `${window.location.origin}/versions/${slug ?? ""}`,
+      pageUrl: siteUrl(`/versions/${slug ?? ""}`),
       imageDataUrl,
     });
     captureEvent("version_picker_instagram", { song_title: song.title });

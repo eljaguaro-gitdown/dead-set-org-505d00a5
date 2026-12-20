@@ -31,6 +31,20 @@ import { withCharlieCredit, type NotesBy } from "@/lib/charlieCredit";
 const ROSE = "🌹";
 const BOLT = "⚡";
 
+/**
+ * Where every shared link points: the public site, never the page's own
+ * origin. Inside the iOS app `window.location.origin` is `capacitor://localhost`,
+ * so a link built from it opens nothing for the person who receives it, and
+ * WebKit's `navigator.share` refuses a non-http(s) url outright with a
+ * TypeError. That is how every song's Share on /versions/:slug came to say
+ * "Couldn't open the share sheet" in the app while working on the web.
+ */
+export const SITE_ORIGIN = "https://dead-set.org";
+
+/** `siteUrl("/versions/dark-star")` → "https://dead-set.org/versions/dark-star". */
+export const siteUrl = (path: string): string =>
+  `${SITE_ORIGIN}${path.startsWith("/") ? path : `/${path}`}`;
+
 export interface SharePayload {
   title: string;
   /**
