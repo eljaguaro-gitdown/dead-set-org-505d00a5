@@ -6,13 +6,24 @@ Connect, Lovable Cloud, and the Supabase auth config, and a session that reads
 only the repo will draw confident wrong conclusions. That happened repeatedly on
 2026-09-17; the corrections are banked in `CLAUDE.md`.
 
-**Last updated:** 2026-12-20 (run 32 refused at upload, below). Before that: 2026-10-26 (builds 30–32; build 32 uploaded 05:35 UTC), and 2026-10-02/03.
+**Last updated:** 2026-12-20 (build 35 uploaded after two refused runs, below). Before that: 2026-10-26 (builds 30–32; build 32 uploaded 05:35 UTC), and 2026-10-02/03.
 **Build 27 was rejected a second time** (2026-09-30), under **5.1.1(v)** (account
 deletion) and **1.2** (user-generated content). The fixes merged to `main` in PR
-#79 (`93a894c`). Builds 29, 30, 31 and **32** have been uploaded since. **32 is the current gated review candidate**: same code as the live web (`6d98516`).
+#79 (`93a894c`). Builds 29, 30, 31, 32 and **35** have been uploaded since. **35 (2026-12-20) supersedes 32 as the review candidate**: same code as the live web (`999cb59`). Its gate (`/pre-release` on `7ff2bb0`, PASS WITH NOTES) found the App Review surfaces byte-identical to 32's.
 Submission ID `f8593d8a-e9fc-4a91-a4b5-dabad5b63632`.
 
-## 2026-12-20: run 32 refused at upload. Build 33 does not exist; the next build is 34
+## 2026-12-20: build 35 uploaded. Builds 33 and 34 do not exist
+
+| Build | Run | Dispatched (UTC) | Ref / sha | State |
+|---|---|---|---|---|
+| 33 | run 32 (`50612185461`) | 10:15:31 | `main` @ `999cb59` | `ARCHIVE SUCCEEDED`, then `403 FORBIDDEN.REQUIRED_AGREEMENTS_MISSING_OR_EXPIRED`. **Never uploaded** |
+| 34 | run 33 (`50612791541`) | 10:21:39 | `main` @ `999cb59` | The same 403. The owner had accepted the agreement minutes before, and it was not in effect yet. **Never uploaded** |
+| **35** | run 34 (`50613244546`) | 10:26:20 | `main` @ `999cb59`, **the same sha as the live web** (`web_releases`, 10:12:36) | `Upload succeeded` 10:29:32. The log shows `CURRENT_PROJECT_VERSION = 35` and `** EXPORT SUCCEEDED **`. Carries everything in the table below, plus #176 (Share on `/versions/:slug` works in the app) and the tap telemetry. **Confirm 35 in App Store Connect.** Not submitted. **Supersedes 32 for submission** |
+
+An accepted agreement can take a few minutes to come into effect. A refused upload uses no number
+in App Store Connect, so the gaps are harmless. `BUILD_NUMBER_OFFSET` stays at 1.
+
+The record of the first refusal, as written at the time:
 
 Dispatched on `main` @ `999cb59` (the stamp of `1088b2e`, PR #176), after the web was published
 from the same commit (`web_releases`, 10:12:36 UTC). Gate: `/pre-release` on `7ff2bb0`, which has the same tree as the merge,
@@ -33,7 +44,7 @@ Why it matters: build 32 (`6d98516`) is what TestFlight users have. Share on eve
 page fails there with "Couldn't open the share sheet" (fixed in #176), and build 32 sends no
 tap telemetry. Everything in the table below is still waiting for this build.
 
-## Build 34 (was planned as 33): what it should carry (playback sprint, 2026-11-07). NOT uploaded
+## Build 35 (planned as 33): what it carries (playback sprint, 2026-11-07). Uploaded 2026-12-20
 
 The playback sprint (`docs/playback-sprint/`) changed the shared player, which Capacitor bundles,
 so this build carries it. The web release carrying it has been live since 2026-11-07, and `main` now
