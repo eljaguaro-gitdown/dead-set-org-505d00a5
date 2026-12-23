@@ -1,6 +1,3 @@
-import { describe, it, expect } from "vitest";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 
 /**
  * The "no tape" badge must not contradict what the player can actually do.
@@ -21,32 +18,44 @@ import { resolve } from "node:path";
  * a "4 of 7 on tape" counter that disagree is worse than either alone — same
  * invariant as the gem badge and its reason, asserted together rather than
  * separately.
+ *
+ * Since 2026-12-23 both readers go through ONE predicate, isKnownUnplayable,
+ * rather than two copies of the rule that had to be kept in step by hand. What
+ * the page shows for each case (job verdict, findNight's null, findNight's
+ * throw) is asserted by rendering it, in posterNightNotAsked.test.tsx; this
+ * file is the cheap net that the two readers have not grown their own copies
+ * again.
  */
-const SRC = readFileSync(resolve(__dirname, "../SetlistPoster.tsx"), "utf8");
+import { describe, it, expect } from "vitest";
+import { readSource } from "@/test/sourceFiles";
 
-/** Every place that turns a precompute verdict into something a reader sees. */
-const READERS = [
-  { name: "the per-row badge", anchor: "const isUnplayable" },
-  { name: "the 'on tape' counter", anchor: "const playabilityStats" },
-];
+const SRC = readSource("src/pages/SetlistPoster.tsx");
+
+/** The body of isKnownUnplayable, up to the close of its useCallback. */
+const predicate = () => {
+  const i = SRC.indexOf("const isKnownUnplayable = useCallback(");
+  expect(i).toBeGreaterThan(-1);
+  return SRC.slice(i, SRC.indexOf("}, [playability, resolvedArchives]);", i));
+};
 
 describe("the no-tape badge defers to the player", () => {
-  it.each(READERS)("$name checks the status at all", ({ anchor }) => {
-    const i = SRC.indexOf(anchor);
-    expect(i).toBeGreaterThan(-1);
-    expect(SRC.slice(i, i + 700)).toMatch(/unresolved|error/);
+  it("the per-row badge reads the shared predicate", () => {
+    expect(SRC).toMatch(/const isUnplayable = isKnownUnplayable\(slot\) && !isNowPlaying;/);
   });
 
-  it("the per-row badge exempts a slot that names its night", () => {
-    // archiveKeyDate is the one validator for "this slot names a real night".
-    expect(SRC).toMatch(/const namesItsNight = !!archiveKeyDate\(slot\.version\?\.show_date\)/);
-    // …and the exemption is actually applied to the verdict, not just computed.
-    const i = SRC.indexOf("const isUnplayable");
-    expect(SRC.slice(i, i + 300)).toMatch(/!namesItsNight/);
-  });
-
-  it("the counter exempts a slot that names its night", () => {
+  it("the 'on tape' counter reads the same predicate", () => {
     const i = SRC.indexOf("const playabilityStats");
-    expect(SRC.slice(i, i + 900)).toMatch(/archiveKeyDate\(s\.version\?\.show_date\)/);
+    expect(SRC.slice(i, i + 300)).toMatch(/slots\.filter\(isKnownUnplayable\)/);
+  });
+
+  it("the job's verdict is read only for a slot that names no night", () => {
+    const body = predicate();
+    const noNight = body.indexOf("if (!date) {");
+    expect(noNight).toBeGreaterThan(-1);
+    const verdict = body.indexOf("playability[slot.id]");
+    expect(verdict).toBeGreaterThan(noNight);
+    // Exactly one read of the job's table, inside that branch.
+    expect(body.split("playability[").length - 1).toBe(1);
+    expect(body.indexOf("}", verdict)).toBeLessThan(body.indexOf("resolvedArchives["));
   });
 });
