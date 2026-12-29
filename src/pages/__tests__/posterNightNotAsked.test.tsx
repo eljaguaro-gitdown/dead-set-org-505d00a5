@@ -14,7 +14,7 @@
  * says in each case. Both halves are needed: the throw case alone would pass
  * on a page that never says "no tape" at all.
  */
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach, beforeAll, afterAll } from "vitest";
 import { render, screen, cleanup, act, fireEvent, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 
@@ -106,6 +106,7 @@ vi.mock("@/components/ShowPlate", () => ({ default: mocks.Stub }));
 vi.mock("@/components/TapeHunt", () => ({ default: mocks.Stub }));
 vi.mock("@/components/EraArt", () => ({ EraBorder: mocks.Stub }));
 
+import { MotionGlobalConfig } from "framer-motion";
 import SetlistPoster from "@/pages/SetlistPoster";
 
 const renderPoster = () =>
@@ -126,6 +127,31 @@ const row = async () => {
 /** Let the prefetch's awaits and its one state write run to the end. */
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 20)); });
 
+/**
+ * What a no-tape row RENDERS, measured with getComputedStyle rather than read
+ * off a class name: the row is a motion.div whose inline opacity beats any
+ * class, so a className check passed on a row that rendered at full opacity
+ * until the 2026-12-29 gate measured it. The title fades to 0.65; the row and
+ * its "no tape" label stay at full strength, because 50% on the row failed
+ * contrast. Animations are skipped below so the row's value is the animation's
+ * target, not a frame of it.
+ */
+const titleOf = (r: HTMLElement) => r.querySelector<HTMLElement>(".font-hand")!;
+// jsdom reports an unset opacity as "", where a browser reports "1".
+const opacityOf = (el: HTMLElement) => getComputedStyle(el).opacity || "1";
+const expectDimmed = (r: HTMLElement) => waitFor(() => {
+  expect(titleOf(r).textContent).toBe(SONG.title);
+  expect(opacityOf(titleOf(r))).toBe("0.65");
+  expect(opacityOf(r)).toBe("1"); // never the whole row: the label must stay legible
+});
+const expectFullOpacity = (r: HTMLElement) => waitFor(() => {
+  expect(opacityOf(titleOf(r))).toBe("1");
+  expect(opacityOf(r)).toBe("1");
+});
+
+beforeAll(() => { MotionGlobalConfig.skipAnimations = true; });
+afterAll(() => { MotionGlobalConfig.skipAnimations = false; });
+
 beforeEach(() => {
   mocks.findNight.mockReset();
   mocks.findSongDefault.mockReset().mockResolvedValue(null);
@@ -143,7 +169,7 @@ describe("SetlistPoster prefetch: a night it could not ask about stays playable"
     await settle();
 
     expect(r.textContent).not.toMatch(/no tape/i);
-    expect(r.className).not.toMatch(/\bopacity-50\b/);
+    await expectFullOpacity(r);
     expect(screen.queryByText(/\d+\/\d+ on tape/)).toBeNull();
 
     // The player gets the night itself, with no url, so it resolves it at play
@@ -155,12 +181,12 @@ describe("SetlistPoster prefetch: a night it could not ask about stays playable"
     expect(slot.directTrackUrl).toBeNull();
   });
 
-  it("findNight answers NULL: the row says 'no tape', is greyed, and the count agrees", async () => {
+  it("findNight answers NULL: the row says 'no tape', its title fades, and the count agrees", async () => {
     mocks.findNight.mockResolvedValue(null);
     renderPoster();
     const r = await row();
     await waitFor(() => expect(r.textContent).toMatch(/no tape/i));
-    expect(r.className).toMatch(/\bopacity-50\b/);
+    await expectDimmed(r);
     expect(screen.getByText("0/1 on tape")).toBeInTheDocument();
   });
 
@@ -198,7 +224,7 @@ describe("SetlistPoster: the job's verdict and the night's own answer", () => {
     await waitFor(() => expect(mocks.findNight).toHaveBeenCalled());
     await settle();
     expect(r.textContent).not.toMatch(/no tape/i);
-    expect(r.className).not.toMatch(/\bopacity-50\b/);
+    await expectFullOpacity(r);
     expect(screen.queryByText(/\d+\/\d+ on tape/)).toBeNull();
   });
 
@@ -207,7 +233,7 @@ describe("SetlistPoster: the job's verdict and the night's own answer", () => {
     renderPoster();
     const r = await row();
     await waitFor(() => expect(r.textContent).toMatch(/no tape/i));
-    expect(r.className).toMatch(/\bopacity-50\b/);
+    await expectDimmed(r);
     expect(screen.getByText("0/1 on tape")).toBeInTheDocument();
     expect(mocks.findNight).not.toHaveBeenCalled();
   });

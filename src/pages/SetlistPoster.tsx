@@ -925,7 +925,7 @@ const SetlistPoster = () => {
                               
                               className={`group flex items-center gap-2 py-[5px] transition-colors cursor-pointer hover:bg-[hsl(38_50%_80%/0.3)] ${
                                 isNowPlaying ? "now-playing-row" : ""
-                              } ${isUnplayable ? "opacity-50" : ""}`}
+                              }`}
                               style={{ minHeight: "40px", transform: `rotate(${rotation}deg) translateX(${xShift}px)` }}
                               onClick={() => handlePlaySong(slot)}
                               onMouseEnter={() => setHoveredSlot(slot.id)}
@@ -957,7 +957,18 @@ const SetlistPoster = () => {
                                 <div className="flex items-baseline gap-1 min-w-0">
                                   <span
                                     className={`font-hand text-xl sm:text-2xl leading-relaxed transition-colors ${isNowPlaying ? "font-semibold" : ""}`}
-                                    style={{ color: isNowPlaying ? `hsl(${eraTheme.accent})` : "hsl(220 40% 12%)" }}
+                                    // A no-tape row fades its TITLE, never the whole row. The
+                                    // row is a motion.div whose inline opacity beats any class
+                                    // (the old `opacity-50` rendered at full opacity, measured
+                                    // by the 2026-12-29 gate), and 50% on the row would take
+                                    // the "no tape" label to 1.99:1 and the title to 3.16:1.
+                                    // 0.65 keeps the title at 4.91:1 on the J-card cream and
+                                    // leaves the label at full strength (4.81:1).
+                                    // posterNightNotAsked.test.tsx asserts the computed value.
+                                    style={{
+                                      color: isNowPlaying ? `hsl(${eraTheme.accent})` : "hsl(220 40% 12%)",
+                                      opacity: isUnplayable ? 0.65 : undefined,
+                                    }}
                                   >
                                     {slot.song.title}
                                   </span>
