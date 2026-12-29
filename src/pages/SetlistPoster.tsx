@@ -381,9 +381,11 @@ const SetlistPoster = () => {
             } catch {
               // findRecordingForDate throws when the Archive could not be
               // asked. Leave the key UNSET rather than writing null: null here
-              // would be read as "no tape of this night", and the player would
-              // stop retrying a night that may well have one. Unset, the
-              // player resolves it again at play time.
+              // is read as "no tape of this night" (isKnownUnplayable greys the
+              // row and labels it), which would tell readers to skip a night
+              // that may well have one. Unset, the row stays optimistic and the
+              // player resolves the night again at play time. Pinned by
+              // posterNightNotAsked.test.tsx.
               return null;
             }
           })
@@ -427,25 +429,43 @@ const SetlistPoster = () => {
     return () => { cancelled = true; };
   }, [slots]);
 
-  // "X of Y have audio" — computed from the same per-slot statuses that drive the
-  // greyed-out rows so the count and the visuals never disagree. Only slots we
-  // KNOW are unplayable subtract from the total; uncrawled (absent) slots stay
-  // optimistic. Returns null until we have any playability data to show.
-  const playabilityStats = useMemo(() => {
-    if (Object.keys(playability).length === 0) return null;
-    let unplayable = 0;
-    for (const s of slots) {
-      const st = playability[s.id];
-      // Same rule as the per-row badge, and it has to be the same rule: a
-      // count that disagrees with the rows beneath it is worse than either.
-      // A slot that names its night can still resolve at play time, so the
-      // job's verdict on one stored recording does not condemn it.
-      if ((st === "unresolved" || st === "error") && !archiveKeyDate(s.version?.show_date)) {
-        unplayable++;
-      }
+  // Does this page KNOW the slot has no tape? One rule, read by both the per-row
+  // badge and the "X/Y on tape" count, because a count that disagrees with the
+  // rows beneath it is worse than either.
+  //
+  // A slot with no night: the precompute job's verdict on its stored url is the
+  // whole story. Absent rows stay optimistic (they may resolve live on play).
+  //
+  // A slot that NAMES ITS NIGHT is never condemned by the job, whatever it
+  // wrote. The job resolves the stored url only; the player, since 2026-10-05,
+  // falls back to finding a recording OF THAT NIGHT that carries the song. This
+  // was not theoretical: a Ripple guide showed "no tape" on every row while
+  // gd70-08-18 and gd71-04-29 both carry a track titled "Ripple". A false "no
+  // tape" costs more than a missing one.
+  //
+  // What DOES condemn a dated slot is findNight's own answer for that night,
+  // asked by the prefetch above: null means the index or the Archive was asked
+  // and no tape of the night carries the song. Compare with `=== null`, never
+  // with a falsy check: an UNSET key means "not asked yet, or the Archive could
+  // not be asked" (the prefetch's catch leaves it unset on purpose), and that
+  // must stay optimistic so the tap can still find the night.
+  const isKnownUnplayable = useCallback((slot: EnrichedSlot) => {
+    const date = archiveKeyDate(slot.version?.show_date);
+    if (!date) {
+      const st = playability[slot.id];
+      return st === "unresolved" || st === "error";
     }
+    if (slot.version?.archive_org_url) return false;
+    return resolvedArchives[archiveKey(slot.song.title, date)] === null;
+  }, [playability, resolvedArchives]);
+
+  // "X of Y on tape". Only slots we KNOW are unplayable subtract from the
+  // total. Returns null until there is anything to say.
+  const playabilityStats = useMemo(() => {
+    const unplayable = slots.filter(isKnownUnplayable).length;
+    if (unplayable === 0 && Object.keys(playability).length === 0) return null;
     return { total: slots.length, withAudio: slots.length - unplayable, unplayable };
-  }, [playability, slots]);
+  }, [isKnownUnplayable, playability, slots]);
 
   // PostHog tracking — fire once per setlist load.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -881,29 +901,8 @@ const SetlistPoster = () => {
                         {setSlots.map((slot, idx) => {
                           const isHovered = hoveredSlot === slot.id;
                           const isNowPlaying = playingSlot?.id === slot.id;
-                          const slotStatus = playability[slot.id];
-                          // Only flag slots the precompute job KNOWS have no audio —
-                          // absent rows stay optimistic (may resolve live on play).
-                          //
-                          // A slot that NAMES ITS NIGHT is never declared dead here,
-                          // whatever the job wrote. The job resolves the stored url
-                          // only; the player, since 2026-10-05, falls back to finding
-                          // a recording OF THAT NIGHT that carries the song. So for a
-                          // dated slot the job's verdict is a statement about one
-                          // recording, not about the night, and the player can still
-                          // succeed where the job gave up.
-                          //
-                          // This was not theoretical: a Ripple guide showed "no tape"
-                          // on every row while gd70-08-18 and gd71-04-29 both carry a
-                          // track titled "Ripple". The rows were greyed out and
-                          // labelled dead on the share surface, telling readers not to
-                          // bother with music that plays. A false "no tape" costs more
-                          // than a missing one.
-                          const namesItsNight = !!archiveKeyDate(slot.version?.show_date);
-                          const isUnplayable =
-                            (slotStatus === "unresolved" || slotStatus === "error") &&
-                            !namesItsNight &&
-                            !isNowPlaying;
+                          // One rule with the header count; see isKnownUnplayable.
+                          const isUnplayable = isKnownUnplayable(slot) && !isNowPlaying;
                           const charSum = slot.id.split("").reduce((a, c) => a + c.charCodeAt(0), 0);
                           const rotation = isNowPlaying ? 0 : ((charSum % 7) - 3) * 0.3;
                           const xShift = isNowPlaying ? 0 : ((charSum % 5) - 2) * 0.5;
@@ -926,7 +925,7 @@ const SetlistPoster = () => {
                               
                               className={`group flex items-center gap-2 py-[5px] transition-colors cursor-pointer hover:bg-[hsl(38_50%_80%/0.3)] ${
                                 isNowPlaying ? "now-playing-row" : ""
-                              } ${isUnplayable ? "opacity-50" : ""}`}
+                              }`}
                               style={{ minHeight: "40px", transform: `rotate(${rotation}deg) translateX(${xShift}px)` }}
                               onClick={() => handlePlaySong(slot)}
                               onMouseEnter={() => setHoveredSlot(slot.id)}
@@ -958,7 +957,18 @@ const SetlistPoster = () => {
                                 <div className="flex items-baseline gap-1 min-w-0">
                                   <span
                                     className={`font-hand text-xl sm:text-2xl leading-relaxed transition-colors ${isNowPlaying ? "font-semibold" : ""}`}
-                                    style={{ color: isNowPlaying ? `hsl(${eraTheme.accent})` : "hsl(220 40% 12%)" }}
+                                    // A no-tape row fades its TITLE, never the whole row. The
+                                    // row is a motion.div whose inline opacity beats any class
+                                    // (the old `opacity-50` rendered at full opacity, measured
+                                    // by the 2026-12-29 gate), and 50% on the row would take
+                                    // the "no tape" label to 1.99:1 and the title to 3.16:1.
+                                    // 0.65 keeps the title at 4.91:1 on the J-card cream and
+                                    // leaves the label at full strength (4.81:1).
+                                    // posterNightNotAsked.test.tsx asserts the computed value.
+                                    style={{
+                                      color: isNowPlaying ? `hsl(${eraTheme.accent})` : "hsl(220 40% 12%)",
+                                      opacity: isUnplayable ? 0.65 : undefined,
+                                    }}
                                   >
                                     {slot.song.title}
                                   </span>
