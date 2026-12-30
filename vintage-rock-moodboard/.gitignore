@@ -1,0 +1,3 @@
+# Thumbnails downloaded for colour scoring; only the curated ones are kept.
+.cache/
+__pycache__/

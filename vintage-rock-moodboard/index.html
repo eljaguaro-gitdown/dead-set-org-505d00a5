@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Vintage concert vibe · Rock concert mood board, 1960s–1980s</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%230e0e10' stroke='%23f2ebdd' stroke-width='1'/%3E%3Ccircle cx='16' cy='16' r='5' fill='%23ff8a3d'/%3E%3Ccircle cx='16' cy='16' r='1.2' fill='%230e0e10'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="grain" aria-hidden="true"></div>
+
+  <header class="board-head">
+    <button type="button" class="board-cover" id="cover" aria-label="Open the cover photo" hidden>
+      <img id="cover-img" alt="">
+      <span class="cover-credit" id="cover-credit"></span>
+    </button>
+
+    <h1>Vintage concert vibe</h1>
+
+    <div class="board-info">
+      <p class="board-meta">
+        <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M3 12.6V4.5A1.5 1.5 0 0 1 4.5 3h8.1a1.5 1.5 0 0 1 1.06.44l6.9 6.9a1.5 1.5 0 0 1 0 2.12l-8.1 8.1a1.5 1.5 0 0 1-2.12 0l-6.9-6.9A1.5 1.5 0 0 1 3 12.6z" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="8" cy="8" r="1.4" fill="currentColor"/></svg>
+        <span>Featured board</span>
+        <span class="sep" aria-hidden="true">·</span>
+        <span id="pin-count">Loading…</span>
+        <span class="sep" aria-hidden="true">·</span>
+        <span>1960s–1980s</span>
+      </p>
+      <p class="board-tagline">Colour, crowds and long jams. Live rock from the ’60s, ’70s and ’80s, every frame free to use.</p>
+      <div class="board-by">
+        <p><span class="vinyl" aria-hidden="true"></span><span>by <strong>the photographers of Wikimedia Commons</strong></span></p>
+
+        <div class="export" id="export">
+          <button type="button" class="btn btn-solid" id="export-toggle" aria-haspopup="true" aria-expanded="false" aria-controls="export-menu">
+            Export favorites
+            <svg class="caret" viewBox="0 0 12 12" width="10" height="10" aria-hidden="true"><path d="M2 4l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <div class="export-menu" id="export-menu" hidden>
+            <button type="button" data-export="md"><strong>favorites_credits.md</strong><span>Readable credit sheet with notes</span></button>
+            <button type="button" data-export="json"><strong>favorites_credits.json</strong><span>Structured data with attributions</span></button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <nav class="filters" id="filters" aria-label="Filter and sort the mood board">
+    <div class="filters-body" id="filters-body">
+    <div class="filters-row">
+      <div class="pill-group" role="group" aria-label="Era" id="era-pills">
+        <span class="group-label">Era</span>
+        <button type="button" class="pill" data-era="all" aria-pressed="true">All</button>
+        <button type="button" class="pill" data-era="1960s" aria-pressed="false">1960s</button>
+        <button type="button" class="pill" data-era="1970s" aria-pressed="false">1970s</button>
+        <button type="button" class="pill" data-era="1980s" aria-pressed="false">1980s</button>
+      </div>
+
+      <div class="pill-group" role="group" aria-label="License" id="license-pills">
+        <span class="group-label">License</span>
+        <button type="button" class="pill" data-license="all" aria-pressed="true">All Public Use</button>
+        <button type="button" class="pill pill-pd" data-license="Public Domain / CC0" aria-pressed="false"><i class="dot" aria-hidden="true"></i>Public Domain / CC0</button>
+        <button type="button" class="pill pill-by" data-license="CC-BY" aria-pressed="false"><i class="dot" aria-hidden="true"></i>CC-BY</button>
+        <button type="button" class="pill pill-sa" data-license="CC-BY-SA" aria-pressed="false"><i class="dot" aria-hidden="true"></i>CC-BY-SA</button>
+      </div>
+    </div>
+
+    <div class="filters-row">
+      <label class="search">
+        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M10.5 10.5L14 14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        <span class="visually-hidden">Search by title, artist or description</span>
+        <input type="search" id="search" placeholder="Search title, artist, description" autocomplete="off" spellcheck="false">
+      </label>
+
+      <div class="segmented" role="group" aria-label="Sort order" id="sort-toggle">
+        <button type="button" data-sort="vibrancy" aria-pressed="true">Sort by Color Vibrancy</button>
+        <button type="button" data-sort="chronological" aria-pressed="false">Chronological</button>
+      </div>
+
+      <button type="button" class="pill pill-fav" id="favorites-only" aria-pressed="false">
+        <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.6a4.3 4.3 0 0 1 7.5 2.7c0 5.6-7.5 10.2-7.5 10.2z"/></svg>
+        Favorites Only
+        <span class="fav-count" id="fav-count">0</span>
+      </button>
+
+    </div>
+    </div>
+
+    <div class="filters-summary">
+      <button type="button" class="pill filters-toggle" id="filters-toggle" aria-expanded="false" aria-controls="filters-body">
+        <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="16" cy="7" r="2.6" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="8" cy="17" r="2.6" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+        Filters
+        <span class="fav-count" id="active-filters" hidden></span>
+      </button>
+      <p class="counter" id="counter" aria-live="polite">Loading…</p>
+    </div>
+  </nav>
+
+  <main>
+    <div class="grid" id="grid"></div>
+
+    <!-- Moved into the grid as its first tile once the photos load. -->
+    <section class="ideas" id="ideas" aria-labelledby="ideas-title" hidden>
+      <h2 id="ideas-title">Ideas you might love</h2>
+      <div class="ideas-list" id="ideas-list"></div>
+    </section>
+
+    <div class="empty" id="empty" hidden>
+      <h2 id="empty-title">Nothing matches</h2>
+      <p id="empty-text">Try a different era, license or search term.</p>
+      <button type="button" class="btn" id="reset-filters">Clear filters</button>
+    </div>
+  </main>
+
+  <footer class="colophon">
+    <p>Photographs from <a href="https://commons.wikimedia.org" target="_blank" rel="noopener">Wikimedia Commons</a>. Each keeps its own license; open a photo for its credit line. Favorites and notes are stored only in this browser.</p>
+    <p id="generated"></p>
+  </footer>
+
+  <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-labelledby="lb-title" hidden>
+    <div class="lb-stage">
+      <button type="button" class="lb-nav lb-prev" id="lb-prev" aria-label="Previous photo">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <figure class="lb-figure">
+        <img id="lb-img" alt="">
+      </figure>
+      <button type="button" class="lb-nav lb-next" id="lb-next" aria-label="Next photo">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <p class="lb-position" id="lb-position"></p>
+    </div>
+
+    <aside class="lb-panel">
+      <div class="lb-panel-head">
+        <div class="lb-badges">
+          <span class="badge badge-decade" id="lb-decade"></span>
+          <span class="badge badge-license" id="lb-license-badge"></span>
+        </div>
+        <button type="button" class="lb-close" id="lb-close" aria-label="Close">
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+
+      <h2 id="lb-title"></h2>
+      <p class="lb-description" id="lb-description"></p>
+
+      <dl class="lb-facts">
+        <div><dt>Photographer</dt><dd id="lb-artist"></dd></div>
+        <div><dt>Decade</dt><dd id="lb-era"></dd></div>
+        <div><dt>Dimensions</dt><dd id="lb-dimensions"></dd></div>
+        <div><dt>License</dt><dd><a id="lb-license-link" target="_blank" rel="noopener"></a></dd></div>
+        <div><dt>Source</dt><dd><a id="lb-commons-link" target="_blank" rel="noopener">Wikimedia Commons page</a> · <a id="lb-full-link" target="_blank" rel="noopener">Full-size original</a></dd></div>
+        <div><dt>Vibrancy</dt><dd><span class="meter" aria-hidden="true"><span id="lb-meter"></span></span><span id="lb-score"></span></dd></div>
+      </dl>
+
+      <div class="lb-actions">
+        <button type="button" class="btn btn-solid" id="lb-copy">Copy Attribution</button>
+        <button type="button" class="btn btn-heart" id="lb-fav" aria-pressed="false">
+          <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.6a4.3 4.3 0 0 1 7.5 2.7c0 5.6-7.5 10.2-7.5 10.2z"/></svg>
+          <span id="lb-fav-label">Add to favorites</span>
+        </button>
+      </div>
+      <p class="lb-attribution" id="lb-attribution"></p>
+
+      <div class="lb-notes">
+        <label for="lb-note">Project notes</label>
+        <textarea id="lb-note" rows="5" placeholder="What this frame is for: palette, crop, energy, where it might go…"></textarea>
+        <p class="note-state" id="note-state" aria-live="polite">Saved in this browser as you type.</p>
+      </div>
+
+      <p class="lb-keys"><kbd>←</kbd> <kbd>→</kbd> browse · <kbd>Esc</kbd> close</p>
+    </aside>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="data/moodboard.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

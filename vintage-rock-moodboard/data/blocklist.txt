@@ -1,0 +1,8 @@
+# Files ruled out by eye. One Commons file title per line; "File:" is optional.
+# fetch_moodboard.py skips these, and the next most colourful candidates take
+# their place on the next run.
+
+# 1960s
+Tivoli (4234979964).jpg                    # aerial view of Tivoli gardens, not a concert
+1969 IoW Festival - 4565914499.jpg         # haystack and a tent, no people
+Mountain performs on Saturday night.jpg    # almost entirely black
