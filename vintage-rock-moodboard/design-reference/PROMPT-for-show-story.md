@@ -1,25 +1,64 @@
-# Design direction for Show Story
+# Design direction for ShowStory
 
 Paste everything below the line into the Claude Code session that is building
-Show Story, and attach `vintage-concert-vibe-reference.png`. Put this whole
-folder in that project first, as `show-story-design-pack/`, so the session can
-open the photos and credits.
+ShowStory. There is nothing to attach: the prompt tells the session where to
+fetch the files in Google Drive.
 
 ---
 
-I'm attaching `vintage-concert-vibe-reference.png`. It is the design direction
-for Show Story: the style, tone, layout and emotion I want the app to sit on
-top of. Treat it as the backdrop for the whole app. Match it exactly. Do not
-reinterpret it, modernise it or blend it with what the app looks like today.
+This is the design direction for ShowStory: the style, tone, layout and
+emotion I want the app to sit on top of. Treat it as the backdrop for the
+whole app. Match it exactly. Do not reinterpret it, modernise it or blend it
+with what the app looks like today.
 
-The folder `show-story-design-pack/` in this project holds the rest:
+## Fetch the design pack first
 
-- `vintage-concert-vibe-reference.png`: the board on desktop and on a phone.
-- `vintage-concert-vibe-reference.pdf`: the same views one per page, plus the
-  photo detail view (also on its own as `detail-view.png`).
-- `photos/`: the 18 photographs, with `photos.json` and `CREDITS.md`.
+Everything is in my Google Drive, in the folder
+**ShowStory / Design Pack — Vintage Concert Vibe**:
 
-If that folder is not there, stop and ask me for it.
+- Folder link: https://drive.google.com/drive/folders/1t4xF6uiUIWX91ta5YtnPKGEKSuBd4pI3
+- Folder ID: `1t4xF6uiUIWX91ta5YtnPKGEKSuBd4pI3`
+
+Use the Google Drive connector to download every file below by its ID, and
+save them in this project as `show-story-design-pack/`, keeping the file names
+and the `photos/` subfolder.
+
+| File | Drive ID | What it is |
+| --- | --- | --- |
+| `vintage-concert-vibe-reference.png` | `1lgNHUIQA77vFF8BCwJa04vte_nWmlHwV` | The reference: the board on desktop and on a phone. Look at this first. |
+| `detail-view.png` | `1ywbZBxrHx90jRKkaENbpjYIMBITTjGB7` | The photo detail view |
+| `vintage-concert-vibe-reference.pdf` | `16o2icnHlkfOPCKu3PtwySqJT1QAWCX08` | The same three views, one per page |
+| `photos.json` | `1PLF6FxwLh5uOzUyDFQqfJVKcgWE3JE0S` | Each photo's file name, what it shows and its credit line |
+| `CREDITS.md` | `15CRHwdKQ1d0gMoGthZSS6J8xIunh9N8O` | The licence rules and credits in plain words |
+
+The 18 photographs are in the subfolder `photos` (folder ID
+`1xhWZfVOOPXLu-Dm7tWNnXE4raXNysBDE`):
+
+| File | Drive ID |
+| --- | --- |
+| `photos/12192396.jpg` | `1uUWsUTk5fg7lhdB5CkHDCORXm3svtSuS` |
+| `photos/13259768.png` | `1UCJ9zPhFDtlRJDZ88jLoeJzQtx2HiC3G` |
+| `photos/13303154.png` | `1wazLXdDR8zbcKrwexuuME4Wd-8G1eth6` |
+| `photos/191943420.jpg` | `1d8RIm_PhA69PtGLSqJEmuoH2RTJ8OvZG` |
+| `photos/191943423.jpg` | `1u8e4Xaqb4cIj87f8iBlmQa27c-_xikWH` |
+| `photos/191943425.jpg` | `1a6fdOjo3PSt-JZKrWWuPcc1TbR8en3ps` |
+| `photos/25483022.jpg` | `1dpPkRdnckGT-99IwAW6ri3gNH73ivMX3` |
+| `photos/25483053.jpg` | `1FxiBNz_jz-guYJhTwiiwpekXExCH-xAI` |
+| `photos/4090790.jpg` | `1ttMMAZkcf6jrd_0vVWzJsJmWfqDnyBdy` |
+| `photos/4091282.jpg` | `1dLU-Mk0GQH2yEJurZYt9gVyNosGmB05A` |
+| `photos/4457713.jpg` | `1sg8iyjoHCoGXKUR2nHJO43NnTSnpwhkj` |
+| `photos/49917928.jpg` | `1GJLY6A6ZY792fxtPO7pyLesOC-dyM2UA` |
+| `photos/6221646.jpg` | `1RjgYvyWt1urihZ9_N4JZYvFfylrS_LpW` |
+| `photos/65931350.jpg` | `1Ko1okkk7dF74RVGWHNCom8McNMYxXH9A` |
+| `photos/6693748.jpg` | `1RIEP7Y-fdNXKU2kvW5bbSk8FAv92lrIZ` |
+| `photos/75531140.jpg` | `1Z1b3ZDMv8zQwGQOg0Xt6xOFzhC7p9lPa` |
+| `photos/75531159.jpg` | `1TypeyfwLrO0YTvIjugZvdAhp-9XrBW3w` |
+| `photos/91540741.jpg` | `1WOa6UGoQ0uA9Kq2EDoO11pt5mI_1IpvO` |
+
+When you are done there should be 5 files in `show-story-design-pack/` and 18
+in `show-story-design-pack/photos/`. If you have no Google Drive tools in this
+session, or any download fails, stop and tell me which file. Do not carry on
+without the reference, and do not substitute other images.
 
 ## The feeling
 
@@ -130,7 +169,8 @@ the first thing someone sees. The app's own content sits on top of them.
 
 ## How I want you to work
 
-1. Open the image first, then `detail-view.png`.
+1. Fetch the pack as described above. Open
+   `vintage-concert-vibe-reference.png` first, then `detail-view.png`.
 2. Read the app as it stands. Before changing anything, tell me where the
    current interface departs from the reference and the order you would fix it
    in. Wait for my answer.
