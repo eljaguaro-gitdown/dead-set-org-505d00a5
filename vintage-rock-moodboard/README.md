@@ -34,19 +34,29 @@ refresh it.
 
 ## What the script does
 
-`fetch_moodboard.py` searches the Commons Action API (`generator=search`,
-File namespace, `filetype:bitmap`) in three passes:
+`fetch_moodboard.py` reads the Commons Action API in four passes:
 
-1. **Jam-band searches** (`JAM_BAND_QUERIES`): Grateful Dead, Allman Brothers
-   Band, Jefferson Airplane and others. Each result is filed under whichever
-   decade its date falls in.
-2. **Seed searches** (`SEED_QUERIES`): festival and concert categories, per
+1. **Category sweeps** (`CATEGORY_SWEEPS`, `generator=categorymembers`): the
+   festival categories for each year from 1965 to 1989, plus the Grateful
+   Dead, Jefferson Airplane and Santana categories, one level of
+   sub-categories deep. Most of the board comes from here. Search alone was
+   not enough: Commons files concert photographs in sub-categories that a
+   search for the parent category does not reach.
+2. **Jam-band searches** (`JAM_BAND_QUERIES`, `generator=search`, File
+   namespace, `filetype:bitmap`): Grateful Dead, Allman Brothers Band,
+   Jefferson Airplane and others.
+3. **Seed searches** (`SEED_QUERIES`): festival and concert categories, per
    decade.
-3. **Supplementary searches** (`SUPPLEMENTARY_QUERIES`): plain-text searches,
-   run in order and only while a decade is still short of twice its target.
-   The seed categories turn out to be small on Commons, and several do not
-   exist under the names one would guess, so this pass is what fills the
-   board.
+4. **Supplementary searches** (`SUPPLEMENTARY_QUERIES`): plain-text searches,
+   run only while a decade is still short of twice its target.
+
+Passes 1 and 2 are not tied to a decade: each photo is filed under the decade
+its own date names.
+
+A fifth list, `STAGE_QUERIES`, searches the archives of working concert
+photographers and specific tours and festivals. It is off by default; add
+`--stage-searches` to use it. It is the best source of band-on-stage frames
+for the 1970s and 1980s.
 
 It keeps an image only if all of these hold:
 
@@ -56,10 +66,11 @@ It keeps an image only if all of these hold:
 | Licence | Public Domain / CC0, CC-BY or CC-BY-SA. NC, ND, fair use, GFDL-only, unknown and missing licences are dropped |
 | Era | The photo's date falls in the decade. Evidence, strongest first: the file's own date, a year in its title, a year in its description, the year of the category it was found in |
 | Subject | Title and description do not name a poster, ticket, plaque, memorial, museum exhibit and so on |
+| Rock show | Title and description do not name a song contest, jazz set, folk gathering or similar (`NOT_A_ROCK_SHOW`). A photo found by plain-text search must also say, in its own title or description, that it shows a concert, stage, crowd or festival |
 | Colour | Mean HSV saturation of the thumbnail is at least 0.22, and the hues are not all the same (which is what a sepia or duotone print looks like) |
 | Blocklist | The file is not listed in `data/blocklist.txt` |
 
-It then keeps the 15 most colourful per decade. Up to five places per decade
+It then keeps up to 15 per decade, most colourful first. Up to five places per decade
 are held for jam-band photographs, and no single search supplies more than
 four of the rest on the first pass, so one festival cannot fill a decade.
 
@@ -74,12 +85,27 @@ Each photo also gets tags, which drive the idea chips on the page:
 | `stage-lights` | Stage lights | Mean brightness below 0.36 |
 | `jam-band` | Jam band vibe | A jam band or one of its members named in the title or description |
 
-The cover is the most colourful wide photograph, a crowd shot if there is one.
+The cover is the most colourful wide photograph, a crowd shot if there is one. The page
+shows it once, at the top, and leaves it out of the grid, so the grid holds
+one photo fewer than `data/moodboard.json`.
+
+### Curating by eye
+
+The brief is people at rock shows: fans, crowds, musicians on stage. No
+buildings, scenery, objects or documents, and no photo twice.
 
 Saturation can tell colour from black and white. It cannot tell a crowd from
-a guitar on a stand. `data/blocklist.txt` is where a person rules files out
-by eye: one Commons file title per line, `#` for comments. Run the script
-again and the next most colourful candidates take their place.
+a haystack, or one frame of a show from the next frame of the same show.
+`data/blocklist.txt` is where a person rules files out by eye: one Commons
+file title per line, `#` for the reason. It holds two kinds of entry: photos
+that do not fit the brief, and near-repeats (the board keeps one frame per
+moment). Run the script again and the list is applied.
+
+The board in this folder was reviewed that way. It holds **18 photographs**:
+7 from the 1960s, 4 from the 1970s and 7 from the 1980s; 1 public domain,
+5 CC-BY and 12 CC-BY-SA. That is fewer than the 10 to 15 per decade the
+script aims for: a decade is left short when Commons has nothing more that
+fits.
 
 Options:
 
@@ -88,7 +114,14 @@ python3 fetch_moodboard.py --per-decade 12        # keep 12 per decade
 python3 fetch_moodboard.py --min-saturation 0.30  # stricter colour threshold
 python3 fetch_moodboard.py --refresh              # ignore the search cache
 python3 fetch_moodboard.py --delay 2              # slower, for a busy network
+python3 fetch_moodboard.py --offline              # rebuild from the cache; asks the API nothing
+python3 fetch_moodboard.py --category-budget 60   # read at most 60 new categories this run
+python3 fetch_moodboard.py --stage-searches       # also run the photographer and tour searches
 ```
+
+After editing `data/blocklist.txt`, `--offline` rebuilds the board in a few
+seconds. A run that could not finish (see below) prints the queries it
+skipped; run it again and it picks up where the cache ends.
 
 ### Being a good API citizen
 
@@ -98,6 +131,9 @@ python3 fetch_moodboard.py --delay 2              # slower, for a busy network
 - Requests are strictly sequential, at least one second apart.
 - `429`, `5xx`, `maxlag` and "search too busy" replies are retried with
   exponential backoff, honouring `Retry-After`.
+- Commons rate-limits busy networks hard. After two "too busy" replies in a
+  row the script stops searching for that run and builds the board from what
+  it has; the category sweeps do not use the search service and carry on.
 - Search results and thumbnails are cached under `.cache/` (git-ignored), so
   a second run asks Commons for nothing it already has.
 - Thumbnails come from `thumb.wikimedia.org`. The host that serves original

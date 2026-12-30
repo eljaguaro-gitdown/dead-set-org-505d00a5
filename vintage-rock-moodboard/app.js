@@ -207,9 +207,15 @@
     return (b.colorScore || 0) - (a.colorScore || 0) || a.title.localeCompare(b.title);
   }
 
+  // The cover photo is shown once, at the top of the board. It is left out
+  // of the grid so that no photograph appears on the page twice.
+  function gridImages() {
+    return state.images.filter(function (image) { return image.id !== state.coverId; });
+  }
+
   function computeVisible() {
     var query = state.query.trim().toLowerCase();
-    var list = state.images.filter(function (image) {
+    var list = gridImages().filter(function (image) {
       if (state.era !== "all" && image.decade !== state.era) return false;
       if (state.license !== "all" && image.licenseBucket !== state.license) return false;
       if (state.idea && image.tags.indexOf(state.idea) === -1) return false;
@@ -342,7 +348,7 @@
     state.visible = computeVisible();
     layoutGrid();
 
-    var total = state.images.length;
+    var total = gridImages().length;
     el.counter.innerHTML = "";
     el.counter.append("Showing ", make("b", null, String(state.visible.length)), " of ",
       make("b", null, String(total)), " images");
@@ -411,7 +417,7 @@
     state.lightbox.list = state.visible.slice();
     state.lightbox.index = state.lightbox.list.findIndex(function (image) { return image.id === id; });
     if (state.lightbox.index < 0) {
-      // The cover can be opened while a filter hides it from the grid.
+      // The cover is not in the grid, so it opens on its own.
       if (!state.byId[id]) return;
       state.lightbox.list = [state.byId[id]];
       state.lightbox.index = 0;
@@ -788,7 +794,7 @@
   function buildIdeas() {
     el.ideasList.replaceChildren();
     IDEAS.forEach(function (idea) {
-      var count = state.images.filter(function (image) {
+      var count = gridImages().filter(function (image) {
         return image.tags.indexOf(idea.tag) !== -1;
       }).length;
       if (!count) return; // an idea with no photos behind it is a dead end
@@ -806,6 +812,7 @@
   function setCover(coverId) {
     var image = state.byId[coverId] || state.images.slice().sort(compareVibrancy)[0];
     if (!image) return;
+    state.coverId = image.id;
     el.cover.dataset.id = image.id;
     el.cover.hidden = false;
     el.coverImg.alt = image.title;
@@ -845,9 +852,10 @@
     state.notes = storedNotes && typeof storedNotes === "object" && !Array.isArray(storedNotes)
       ? storedNotes : {};
 
-    buildIdeas();
     setCover(data && data.coverId);
-    el.pinCount.textContent = state.images.length + (state.images.length === 1 ? " Pin" : " Pins");
+    buildIdeas();
+    var pins = gridImages().length;
+    el.pinCount.textContent = pins + (pins === 1 ? " Pin" : " Pins");
 
     if (data && data.generatedAt) {
       el.generated.textContent = "Collected " + String(data.generatedAt).slice(0, 10) + ".";

@@ -180,7 +180,7 @@ h1 {
 
 .filters-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; min-width: 0; }
 .filters-summary { display: flex; align-items: center; gap: 12px; min-height: 34px; }
-.filters-toggle { display: none; }
+.filters .filters-toggle { display: none; }
 
 .filters-row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 22px; min-width: 0; }
 
@@ -507,7 +507,7 @@ kbd {
   /* One sticky row: a Filters button and the count. The rest opens on tap. */
   .filters { grid-template-columns: minmax(0, 1fr); gap: 8px; padding-top: 8px; padding-bottom: 8px; }
   .filters-summary { order: -1; justify-content: space-between; }
-  .filters-toggle { display: inline-flex; color: var(--ink); }
+  .filters .filters-toggle { display: inline-flex; color: var(--ink); }
   .filters-toggle[aria-expanded="true"] { background: var(--ink); border-color: var(--ink); color: var(--bg); }
   .filters-toggle[aria-expanded="true"] .fav-count { background: rgba(0, 0, 0, 0.2); }
   .filters:not(.is-open) .filters-body { display: none; }

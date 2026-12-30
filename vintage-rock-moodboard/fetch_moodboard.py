@@ -57,7 +57,7 @@ ALLOWED_MIME = {"image/jpeg", "image/png"}
 
 API_DELAY_SECONDS = 1.0  # pause between any two requests
 MAX_RETRIES = 6  # per HTTP request
-MAX_API_WAITS = 7  # per API call, when the API itself says "busy, try later"
+MAX_API_WAITS = 5  # per API call, when the API itself says "busy, try later"
 # After this many searches in a row are refused as "too busy", stop asking for
 # the rest of the run; the category sweeps and the cache carry on without it.
 SEARCH_FAILURES_BEFORE_SKIP = 2
@@ -189,6 +189,106 @@ JAM_BAND_QUERIES = [
 ]
 JAM_BAND_SLOTS = 5  # places per decade held for jam-band photographs
 
+# Stage and crowd searches: the working concert photographers whose archives
+# are on Commons, and the tours and festivals they covered. This is where the
+# board's best frames come from (a band mid-song, fans at the rail), which
+# the brief's category queries rarely reach. Like the jam-band searches they
+# are not tied to a decade: each result is filed under the decade its date
+# names. Off by default; --stage-searches turns them on.
+STAGE_QUERIES = [
+    # Photographers
+    '"Jim Summaria" concert',
+    '"Jim Summaria" 1973',
+    '"Jim Summaria" 1975',
+    '"Jim Summaria" 1977',
+    '"Chris Hakkens" concert',
+    '"Chris Hakkens" 1978',
+    '"Chris Hakkens" 1981',
+    '"Carl Lender" concert',
+    '"Carl Lender" 1977',
+    '"Carl Lender" 1982',
+    '"Helge Øverås" concert',
+    '"Helge Øverås" 1982',
+    '"Helge Øverås" 1984',
+    '"Klaus Hiltscher" 1977',
+    '"Klaus Hiltscher" 1979',
+    '"Klaus Hiltscher" 1982',
+    '"Gorupdebesanez" concert',
+    '"Gorupdebesanez" 1980',
+    '"Gorupdebesanez" 1985',
+    '"Bill Ebbesen" Roskilde',
+    '"Eddie Mallin" concert',
+    '"Yves Lorson" concert',
+    '"Lioneldecoster" concert',
+    '"David Gans" "Grateful Dead"',
+    '"Bryan Costales" 1967',
+    '"Ric Manning" Woodstock',
+    '"Derek Redmond" Woodstock',
+    '"Mark Goff" Woodstock',
+    '"Dina Regine" concert',
+    '"Ueli Frey" 1977',
+    '"Ueli Frey" 1980',
+    '"Steve Alexander" concert 1987',
+    '"Tim Duncan" concert',
+    '"Hunter Desportes" concert',
+    '"Zoran Veselinovic" concert',
+    '"Michael Conen" concert',
+    # Festivals and one-off shows
+    '"Monterey Pop Festival" 1967',
+    '"Isle of Wight Festival" 1969',
+    '"Hyde Park" concert 1969 "Rolling Stones"',
+    '"Bath Festival" 1970 Blues',
+    '"Atlanta Pop Festival" 1970',
+    '"Summer Jam at Watkins Glen" 1973',
+    '"California Jam" 1974',
+    '"Knebworth" concert 1976',
+    '"Knebworth" 1979 "Led Zeppelin"',
+    '"Reading Festival" 1975',
+    '"Reading Festival" 1983',
+    '"Roskilde Festival" 1978',
+    '"Day on the Green" Oakland',
+    '"US Festival" 1983',
+    '"Live Aid" 1985 Wembley',
+    '"Rock am Ring" 1985',
+    '"Rock Werchter" 1984',
+    '"Pinkpop" 1979',
+    '"Glastonbury Festival" 1971',
+    '"Glastonbury Festival" 1984',
+    # Tours
+    '"Led Zeppelin" concert 1973',
+    '"Led Zeppelin" concert 1975',
+    '"Rolling Stones" concert 1972',
+    '"Rolling Stones" concert 1981',
+    '"The Who" concert 1976',
+    '"Pink Floyd" concert 1973',
+    '"Pink Floyd" concert 1988',
+    '"Queen" concert 1977 "Freddie Mercury"',
+    '"Queen" concert 1984 "Freddie Mercury"',
+    '"Bruce Springsteen" concert 1978',
+    '"Bruce Springsteen" concert 1985',
+    '"U2" concert 1983',
+    '"U2" concert 1987',
+    '"AC/DC" concert 1980',
+    '"Van Halen" concert 1982',
+    '"Frank Zappa" concert 1977',
+    '"Bob Marley" concert 1980',
+    '"The Clash" concert 1980',
+    '"Ramones" concert 1977',
+    '"David Bowie" concert 1978',
+    '"David Bowie" concert 1983',
+    '"Jimi Hendrix" 1967 stage',
+    '"Janis Joplin" 1969 concert',
+    '"The Doors" concert 1968',
+    '"Fleetwood Mac" concert 1977',
+    '"Lynyrd Skynyrd" concert 1976',
+    '"Allman Brothers" concert 1973',
+    '"Neil Young" concert 1976',
+    '"Bob Dylan" concert 1978',
+    '"Iron Maiden" concert 1982',
+    '"Dire Straits" concert 1985',
+    '"Genesis" concert 1977',
+]
+
 # Commons categories read directly, file by file (generator=categorymembers).
 # Search is the main route, but the search service rate-limits busy networks
 # hard and its index only matches the words on a file's page; the category
@@ -258,6 +358,17 @@ NOT_A_CONCERT_PHOTO = re.compile(
     r"autographs?|artwork|drawings?|paintings?|diagrams?|documents?|"
     r"wristbands?|backstage pass|t-shirts?|press conference|site of|"
     r"publicity|exhibits?|exhibitions?|replicas?|fragments?|souvenirs?)\b",
+    re.IGNORECASE,
+)
+
+# "Music festivals in <year>" on Commons is every kind of festival. These are
+# the ones that came back and are not rock: song contests, jazz sets, folk
+# gatherings, a motor race with a stage at one end.
+NOT_A_ROCK_SHOW = re.compile(
+    r"sanremo|eurovision|song contest|schlager|montreux|miles davis|"
+    r"george benson|weather report|jaco pastorius|dizzy gillespie|"
+    r"burg waldeck|waldeck-festival|werner[- ]rennen|printemps de bourges|"
+    r"folk festival|opera|orchestra|symphon",
     re.IGNORECASE,
 )
 
@@ -683,7 +794,9 @@ def search_files(
     }
     key = f"{query}|{limit}"
     cached = cache_dir / f"{hashlib.sha1(key.encode('utf-8')).hexdigest()}.json"
-    if client.search_failures >= SEARCH_FAILURES_BEFORE_SKIP and (refresh or not cached.exists()):
+    if cached.exists() and not refresh:
+        return json.loads(cached.read_text(encoding="utf-8"))
+    if client.search_failures >= SEARCH_FAILURES_BEFORE_SKIP:
         raise NotFetched("skipped: the search service has been too busy this run")
     try:
         pages = _cached_pages(client, key, params, limit, cache_dir, refresh)
@@ -692,7 +805,7 @@ def search_files(
     except RuntimeError:
         client.search_failures += 1
         raise
-    client.search_failures = 0
+    client.search_failures = 0  # only a live answer clears the count
     return pages
 
 
@@ -750,6 +863,13 @@ def category_tree_files(
     return files, skipped
 
 
+def without_tracking(url: str) -> str:
+    """Drop the utm_* parameters the API now appends to file links."""
+    parts = urlparse(url)
+    kept = [pair for pair in parts.query.split("&") if pair and not pair.startswith("utm_")]
+    return parts._replace(query="&".join(kept)).geturl()
+
+
 def build_candidate(
     page: dict, decade: str, query: str, implied_year: int | None, drops: Counter,
     needs_concert_words: bool = False,
@@ -783,6 +903,9 @@ def build_candidate(
     if NOT_A_CONCERT_PHOTO.search(f"{display_title(file_title)} {description[:300]}"):
         drops["poster, ticket, memorial or similar"] += 1
         return None
+    if NOT_A_ROCK_SHOW.search(f"{display_title(file_title)} {description[:300]}"):
+        drops["not a rock show"] += 1
+        return None
     if needs_concert_words and not CONCERT_WORDS.search(
             f"{display_title(file_title)} {description}"):
         drops["text search hit that does not describe a concert"] += 1
@@ -807,9 +930,9 @@ def build_candidate(
         decade=decade,
         year=year,
         year_evidence=evidence,
-        thumb_url=info.get("thumburl") or info["url"],
-        full_url=info["url"],
-        commons_page_url=info.get("descriptionurl", ""),
+        thumb_url=without_tracking(info.get("thumburl") or info["url"]),
+        full_url=without_tracking(info["url"]),
+        commons_page_url=without_tracking(info.get("descriptionurl", "")),
         width=int(info["width"]),
         height=int(info["height"]),
         mime=info["mime"],
@@ -962,6 +1085,9 @@ def main() -> int:
                              "(thumbnails are still downloaded)")
     parser.add_argument("--category-budget", type=int, default=250,
                         help="most categories to read from Commons in one run (default 250)")
+    parser.add_argument("--stage-searches", action="store_true",
+                        help="also search the concert photographers, tours and festivals "
+                             "in STAGE_QUERIES (about 90 more searches)")
     parser.add_argument("--refresh", action="store_true",
                         help="ignore cached search results and ask Commons again")
     args = parser.parse_args()
@@ -988,7 +1114,9 @@ def main() -> int:
     log("\n=== jam bands and category sweeps (all decades) ===")
     filed_by_decade: dict[str, list[Candidate]] = {decade: [] for decade in SEED_QUERIES}
     open_sources = (
-        [("category", sweep, f'category:"{sweep[0]}"', False) for sweep in CATEGORY_SWEEPS]
+        [("search", query, query, False)
+         for query in (STAGE_QUERIES if args.stage_searches else [])]
+        + [("category", sweep, f'category:"{sweep[0]}"', False) for sweep in CATEGORY_SWEEPS]
         + [("search", query, query, True) for query in JAM_BAND_QUERIES]
     )
     category_budget = [0 if args.offline else args.category_budget]
