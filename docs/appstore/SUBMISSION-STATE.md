@@ -6,11 +6,52 @@ Connect, Lovable Cloud, and the Supabase auth config, and a session that reads
 only the repo will draw confident wrong conclusions. That happened repeatedly on
 2026-09-17; the corrections are banked in `CLAUDE.md`.
 
-**Last updated:** 2026-12-20 (build 35 uploaded after two refused runs, below). Before that: 2026-10-26 (builds 30–32; build 32 uploaded 05:35 UTC), and 2026-10-02/03.
+**Last updated:** 2026-12-31 (build 36 uploaded, below). Before that: 2026-12-20 (build 35 uploaded after two refused runs), 2026-10-26 (builds 30–32; build 32 uploaded 05:35 UTC), and 2026-10-02/03.
 **Build 27 was rejected a second time** (2026-09-30), under **5.1.1(v)** (account
 deletion) and **1.2** (user-generated content). The fixes merged to `main` in PR
-#79 (`93a894c`). Builds 29, 30, 31, 32 and **35** have been uploaded since. **35 (2026-12-20) supersedes 32 as the review candidate**: same code as the live web (`999cb59`). Its gate (`/pre-release` on `7ff2bb0`, PASS WITH NOTES) found the App Review surfaces byte-identical to 32's.
+#79 (`93a894c`). Builds 29, 30, 31, 32, 35 and **36** have been uploaded since. **36 (2026-12-31) is the newest build and the same code as the live web (`ae737f7`); check 35's state in App Store Connect before choosing which to submit** (section below). 35 (2026-12-20) superseded 32 as the review candidate: same code as the live web (`999cb59`). Its gate (`/pre-release` on `7ff2bb0`, PASS WITH NOTES) found the App Review surfaces byte-identical to 32's.
 Submission ID `f8593d8a-e9fc-4a91-a4b5-dabad5b63632`.
+
+## 2026-12-31: build 36 uploaded
+
+| Build | Run | Dispatched (UTC) | Ref / sha | State |
+|---|---|---|---|---|
+| **36** | run 35 (`53040431448`) | 21:22:31 | `main` @ `ae737f7`, **the same sha as the live web** (`web_releases`, 2026-12-29 08:39:08; the live bundle carries it) | `Upload succeeded` 21:26:21. The log shows `CURRENT_PROJECT_VERSION = 36`, `** ARCHIVE SUCCEEDED **` and `** EXPORT SUCCEEDED **`; the run concluded success 21:26:31. **Confirm 36 in App Store Connect.** Not submitted |
+
+**Gate:** `/pre-release` on `ae737f7`, PASS WITH NOTES, no blocks. `npm ci`, `tsc -p tsconfig.app.json`,
+`vitest` (excluding anonDraftRls; 1484 passed, no `Errors` line) and `vite build` all exit 0 on that sha.
+Lovable sync: `latest_commit_sha` = `published_commit_sha` = `ae737f7`. `ios/`, `capacitor.config.ts`,
+the lockfiles and `.github/` are unchanged since build 35's `999cb59`.
+
+**What 36 carries beyond 35** (`999cb59..ae737f7`):
+- **#177:** a tape-index answer that misses its 1.2 s budget is raced against the live Archive lookup
+  instead of dropped. This is in `AudioPlayerContext`, so the app gets it.
+- **#179:** a setlist row reads "no tape" only when the Archive answered that the night has none.
+- **`0ea3df9`:** Lovable's platform commit (`types.ts`, `previewAuthStorage.ts`). On hostname
+  `localhost`, which `capacitor://localhost` also has, the storage falls through to plain
+  `localStorage`. Seen in emulation only, not on a device.
+- #180 is docs and TapeBench only.
+
+**Which build to submit is open.** This repo cannot see whether 35 was submitted or is in review.
+Look in App Store Connect first. If 35 is not in review, 36 is the better candidate: it is the code
+the web is serving.
+
+**The gate's notes, none of them from this delta:**
+1. **Signed in at 320pt the header overflows.** 10px over; with the My Setlists pill 54px over, and the
+   hamburger (x=330–374) is entirely off-screen. That hamburger is the route to Delete Account
+   (5.1.1(v)). `SiteHeader.tsx` is unchanged since build 35, so 35 has it too. No overflow at 375 or
+   390. It reaches 320pt screens only (first-generation SE, Display Zoom). Not fixed.
+2. **A public setlist is titled "AI Set: Bertha > Tennessee Jed"** (`080d4ff7-619c-428d-8b1f-6be963d19fd8`,
+   created 2026-03-19, 0 plays). Confirmed in production. Rename or unpublish it before review.
+3. **Email confirmation:** the auth settings report `mailer_autoconfirm: false`, while this doc says
+   confirmation is off. Check which is right before a reviewer signs up with email.
+4. One playback tap of about 18 in the gate's browser run logged `play_failed` (second tap on Bird
+   Song, no sound in 20 s; the third took 16.6 s). That path made no index or Archive API call, so
+   #177 was not involved. Cause not captured.
+
+**On a device, on build 36:** sign in with Google and with Apple, force-quit and reopen (the session
+should survive); play the same song twice; share a `/versions/:slug` page. None of these can be seen
+from a browser.
 
 ## 2026-12-20: build 35 uploaded. Builds 33 and 34 do not exist
 
