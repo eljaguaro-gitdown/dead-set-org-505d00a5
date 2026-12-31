@@ -145,11 +145,15 @@ const SiteHeader = ({ children, large = false }: SiteHeaderProps) => {
     </motion.div>
   ) : null;
 
+  // Below 375px the phone row has no room for this pill: with it, a signed-in
+  // row is 274px of controls on a 272px line, and the hamburger (the only route
+  // to Delete Account) went off the right edge of a 320px screen. There it
+  // moves into the menu as returnToSetlistsMenuRow.
   const returnToSetlistsPill = shouldShowReturn ? (
     <button
       type="button"
       onClick={() => navigate("/my-setlists")}
-      className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-primary/10 border border-primary/30 text-dead-gold hover:bg-primary/20 hover:border-primary/50 transition-colors"
+      className="max-[374px]:hidden flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-primary/10 border border-primary/30 text-dead-gold hover:bg-primary/20 hover:border-primary/50 transition-colors"
       title="Back to My Setlists"
       aria-label="Back to My Setlists"
     >
@@ -157,6 +161,24 @@ const SiteHeader = ({ children, large = false }: SiteHeaderProps) => {
       <span className="text-[10px] sm:text-xs font-mono tracking-wider uppercase hidden sm:inline">My Setlists</span>
     </button>
   ) : null;
+
+  const returnToSetlistsMenuRow = shouldShowReturn ? (
+    <button
+      type="button"
+      onClick={() => navigate("/my-setlists")}
+      className="min-[375px]:hidden min-h-[44px] w-full flex items-center gap-1.5 text-xs font-mono text-dead-gold hover:text-dead-gold/80 transition-colors tracking-wider uppercase"
+    >
+      <ListMusic className="w-3.5 h-3.5" />
+      My Setlists
+    </button>
+  ) : null;
+
+  // The wordmark gives way before the controls do. Signed in, the row carries
+  // the bell and Messages as well as Build, and the two-line wordmark fits
+  // beside them only from 375px; signed out it fits from 360px (at 340 Build
+  // sat 2px over the landing page's larger wordmark). Below that the mark alone
+  // is the way home, so the button carries its own name.
+  const wordmarkNarrow = user ? "max-[374px]:hidden" : "max-[359px]:hidden";
 
   // The Songbook is new — draw the eye until we decide to stop.
   // Flip to false to keep the link but drop the NEW treatment.
@@ -191,14 +213,16 @@ const SiteHeader = ({ children, large = false }: SiteHeaderProps) => {
   }, []);
 
   return (
-    <header className="border-b border-border/50 px-6 sm:px-12 py-4 sm:py-5 flex items-center justify-between">
+    <header className="border-b border-border/50 px-6 max-[374px]:px-4 sm:px-12 py-4 sm:py-5 flex items-center justify-between">
       <button
         onClick={() => navigate("/")}
+        aria-label="Dead-Set.Org home"
         className="flex items-center gap-3 sm:gap-4 group"
       >
         <CharlieMark size={large ? (isMobile ? 36 : 48) : (isMobile ? 28 : 40)} />
         <span
-          className={`font-display text-foreground tracking-tight transition-colors group-hover:text-primary ${
+          data-wordmark
+          className={`font-display text-foreground tracking-tight transition-colors group-hover:text-primary ${wordmarkNarrow} ${
             large ? "text-xl sm:text-2xl md:text-3xl" : "text-lg sm:text-xl md:text-2xl"
           }`}
         >
@@ -274,6 +298,9 @@ const SiteHeader = ({ children, large = false }: SiteHeaderProps) => {
               <SheetTitle className="sr-only">Navigation Menu</SheetTitle>
                 <nav className="flex flex-col gap-1 p-5 pt-14">
                   {nowPlaying && <div className="mb-2">{nowPlaying}</div>}
+                  {!nowPlaying && returnToSetlistsMenuRow && (
+                    <SheetClose asChild>{returnToSetlistsMenuRow}</SheetClose>
+                  )}
                   <SheetClose asChild>{songbookLink(true)}</SheetClose>
                   {React.Children.map(children, (child) =>
                     child ? (

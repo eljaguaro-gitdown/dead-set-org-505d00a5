@@ -40,7 +40,12 @@ the web is serving.
 1. **Signed in at 320pt the header overflows.** 10px over; with the My Setlists pill 54px over, and the
    hamburger (x=330–374) is entirely off-screen. That hamburger is the route to Delete Account
    (5.1.1(v)). `SiteHeader.tsx` is unchanged since build 35, so 35 has it too. No overflow at 375 or
-   390. It reaches 320pt screens only (first-generation SE, Display Zoom). Not fixed.
+   390. It reaches 320pt screens only (first-generation SE, Display Zoom). **Fixed after build 36**, on
+   branch `claude/epic-rubin-2o00rl`, not yet on `main`: below 375px the wordmark and the My Setlists
+   pill give way and the pill's link moves into the menu. `scripts/qa/header-matrix.cjs` measured 42
+   of 80 combinations below 375px overflowing before and 0 after, with 375px and up unchanged.
+   **Builds 35 and 36 still have the defect**; it reaches the app only in a build made after the
+   fix merges.
 2. **A public setlist is titled "AI Set: Bertha > Tennessee Jed"** (`080d4ff7-619c-428d-8b1f-6be963d19fd8`,
    created 2026-03-19, 0 plays). Confirmed in production. Rename or unpublish it before review.
 3. **Email confirmation:** the auth settings report `mailer_autoconfirm: false`, while this doc says
