@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
-import { Music, Play, Zap, ArrowLeft, Lock } from "lucide-react";
+import { Music, Play, ArrowLeft, Lock } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import PageLayout from "@/components/PageLayout";
@@ -254,11 +254,6 @@ const UserLibrary = () => {
                         </EraTooltip>
                       )}
                       <span className="text-[10px] font-body text-muted-foreground">{setlist.slot_count} songs</span>
-                      {setlist.upvote_count > 0 && (
-                        <span className="text-[10px] font-body text-accent-foreground flex items-center gap-0.5">
-                          <Zap className="w-2.5 h-2.5 fill-primary" /> {setlist.upvote_count}
-                        </span>
-                      )}
                       {setlist.play_count > 0 && (
                         <span className="text-[10px] font-body text-muted-foreground flex items-center gap-0.5">
                           <Play className="w-2.5 h-2.5" /> {setlist.play_count}

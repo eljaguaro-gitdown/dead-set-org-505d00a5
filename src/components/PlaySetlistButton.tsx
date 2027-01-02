@@ -134,7 +134,7 @@ const PlaySetlistButton = ({
       return;
     }
 
-    beginTap("setlist_button", { hasPrecomputed: false });
+    beginTap("setlist_button", { control: "play_all", hasPrecomputed: false });
     await runWithSlots(async (playable) => {
       await playSetlist(playable, setlistId);
       captureEvent("setlist_play_started", {
@@ -147,7 +147,7 @@ const PlaySetlistButton = ({
   };
 
   const handleMode = async (mode: PlayMode) => {
-    if (mode === "all" || mode === "openers") beginTap("setlist_button", { hasPrecomputed: false });
+    if (mode === "all" || mode === "openers") beginTap("setlist_button", { control: "play_all", hasPrecomputed: false });
     if (mode === "all") {
       await runWithSlots(async (playable) => {
         await playSetlist(playable, setlistId);

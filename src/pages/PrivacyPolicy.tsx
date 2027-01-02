@@ -30,7 +30,7 @@ const PrivacyPolicy = () => {
             <p>
               When you create an account on Dead-Set.Org, we collect your email address and any profile
               information you choose to provide (such as a display name or avatar). We also collect
-              data you create through the app, including setlists, chat messages, and upvotes.
+              data you create through the app, including setlists, chat messages, and the setlists and songs you save.
             </p>
             <p>
               When you first visit, we create a random identifier and keep it in your browser

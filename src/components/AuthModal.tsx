@@ -1,8 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { authRedirectTo } from "@/lib/authRedirect";
 import { supabase } from "@/integrations/supabase/client";
 import { setActiveSessionFlag } from "@/hooks/useAuth";
-import { lovable } from "@/integrations/lovable/index";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -10,6 +9,7 @@ import { toast } from "sonner";
 import { trackAuthEvent } from "@/lib/authFunnel";
 import { describeAuthError } from "@/lib/authErrors";
 import { signInWithProvider, type OAuthProvider } from "@/lib/oauthSignIn";
+import { detectInAppBrowser } from "@/lib/inAppBrowser";
 import TermsAgreement from "@/components/TermsAgreement";
 import { useTermsAgreement } from "@/hooks/useTermsAgreement";
 import {
@@ -23,22 +23,34 @@ import {
 interface AuthModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onAuthenticated: () => void;
+  /** Signed in without leaving the page (email, or the iOS app). */
+  onAuthenticated?: () => void;
   /** Called right before an OAuth redirect so the caller can persist state */
   onBeforeRedirect?: () => void;
+  /**
+   * The page to come back to after Google or Apple takes the tab away. Leave
+   * it out (the builder does) to land on the usual post-sign-in page.
+   */
+  returnTo?: string;
+  /** Which button opened this, for the sign-in funnel. */
+  surface?: "header" | "setlist_save" | "builder";
 }
 
 
-const AuthModal = ({ open, onOpenChange, onAuthenticated, onBeforeRedirect }: AuthModalProps) => {
+const AuthModal = ({ open, onOpenChange, onAuthenticated, onBeforeRedirect, returnTo, surface = "builder" }: AuthModalProps) => {
   const [isSignUp, setIsSignUp] = useState(true);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
+  const { isInApp, appName } = useMemo(() => detectInAppBrowser(), []);
+  // Google and Apple refuse to run inside Instagram and friends, so email is
+  // the way in there and it is already open.
+  const [showEmail, setShowEmail] = useState(isInApp);
   const terms = useTermsAgreement();
 
   useEffect(() => {
-    if (open) void trackAuthEvent("auth_modal_opened");
-  }, [open]);
+    if (open) void trackAuthEvent("auth_modal_opened", { metadata: { surface } });
+  }, [open, surface]);
 
   const handleAuth = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -77,7 +89,7 @@ const AuthModal = ({ open, onOpenChange, onAuthenticated, onBeforeRedirect }: Au
             userId: data.user?.id ?? null,
           });
           onOpenChange(false);
-          onAuthenticated();
+          onAuthenticated?.();
         } else {
           void trackAuthEvent("signup_email_needs_confirmation", {
             provider: "email",
@@ -99,7 +111,7 @@ const AuthModal = ({ open, onOpenChange, onAuthenticated, onBeforeRedirect }: Au
           userId: data.user?.id ?? null,
         });
         onOpenChange(false);
-        onAuthenticated();
+        onAuthenticated?.();
       }
     } catch (err: any) {
       void trackAuthEvent(
@@ -114,8 +126,36 @@ const AuthModal = ({ open, onOpenChange, onAuthenticated, onBeforeRedirect }: Au
     }
   };
 
+  const handleForgot = async () => {
+    if (!email.trim()) {
+      toast.error("Type your email first, then tap this again.");
+      return;
+    }
+    setLoading(true);
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+        redirectTo: authRedirectTo("/reset-password"),
+      });
+      if (error) toast.error(describeAuthError(error.message).message);
+      else toast.success("Check your email for a reset link!");
+    } catch {
+      toast.error("Couldn't send that just now. Give it another go.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const handleOAuthLogin = async (provider: OAuthProvider) => {
     if (!terms.requireAgreement()) return;
+    if (isInApp) {
+      const label = provider === "google" ? "Google" : "Apple";
+      toast.error(
+        `${label} sign-in doesn't work inside ${appName}. Tap the ⋯ menu and choose "Open in Safari", or use email below.`,
+        { duration: 7000 },
+      );
+      setShowEmail(true);
+      return;
+    }
     // Still called on native even though nothing redirects: the caller uses it
     // to persist in-progress builder state, and an OAuth sheet that the fan
     // cancels should not be the thing that loses their setlist.
@@ -123,7 +163,7 @@ const AuthModal = ({ open, onOpenChange, onAuthenticated, onBeforeRedirect }: Au
 
     setLoading(true);
     try {
-      const result = await signInWithProvider(provider);
+      const result = await signInWithProvider(provider, "/", returnTo);
       if (result.status === "error") {
         toast.error(result.message);
         return;
@@ -137,7 +177,7 @@ const AuthModal = ({ open, onOpenChange, onAuthenticated, onBeforeRedirect }: Au
       // email path does.
       setActiveSessionFlag();
       onOpenChange(false);
-      onAuthenticated();
+      onAuthenticated?.();
     } finally {
       setLoading(false);
     }
@@ -146,41 +186,22 @@ const AuthModal = ({ open, onOpenChange, onAuthenticated, onBeforeRedirect }: Au
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="bottom" className="bg-card text-card-foreground border-border rounded-t-2xl max-h-[85vh] overflow-y-auto">
-        <SheetHeader className="text-center pb-2">
-          <SheetTitle className="font-display text-2xl text-card-foreground">
-            {isSignUp ? "Create your account" : "Welcome back"}
-          </SheetTitle>
-          <SheetDescription className="font-body text-muted-foreground">
-            {isSignUp
-              ? "Join the community — it's free."
-              : "Sign in to pick up where you left off."}
+        <SheetHeader className="text-left sm:text-left pb-1 pr-8 max-w-sm mx-auto w-full">
+          <SheetTitle className="font-display text-2xl text-card-foreground">Come on in</SheetTitle>
+          <SheetDescription className="font-body text-card-foreground/80">
+            {isInApp
+              ? "New or returning, your email gets you in."
+              : "New or returning, it's the same two buttons."}
           </SheetDescription>
         </SheetHeader>
 
-        <div className="space-y-5 pt-4 max-w-sm mx-auto">
-          {/* Toggle: prominent tab-style switcher */}
-          <div className="flex rounded-lg border border-border overflow-hidden">
-            <button
-              onClick={() => setIsSignUp(true)}
-              className={`flex-1 py-2.5 text-sm font-body font-medium transition-colors ${
-                isSignUp
-                  ? "bg-primary text-primary-foreground"
-                  : "bg-transparent text-muted-foreground hover:text-card-foreground"
-              }`}
-            >
-              🎟️ New here? Sign up
-            </button>
-            <button
-              onClick={() => setIsSignUp(false)}
-              className={`flex-1 py-2.5 text-sm font-body font-medium transition-colors ${
-                !isSignUp
-                  ? "bg-primary text-primary-foreground"
-                  : "bg-transparent text-muted-foreground hover:text-card-foreground"
-              }`}
-            >
-              Sign in
-            </button>
-          </div>
+        <div className="space-y-4 pt-3 max-w-sm mx-auto">
+          {isInApp && (
+            <p className="rounded-lg border border-primary/40 p-3 font-body text-sm text-card-foreground">
+              You're inside {appName}, where Google and Apple sign-in won't work. Use email below,
+              or tap <span className="font-mono">⋯</span> and choose Open in Safari.
+            </p>
+          )}
 
           {/* Before any way in — App Store guideline 1.2 */}
           <TermsAgreement
@@ -190,10 +211,24 @@ const AuthModal = ({ open, onOpenChange, onAuthenticated, onBeforeRedirect }: Au
             onCard
           />
 
+          {/* Apple OAuth */}
+          <Button
+            variant="outline"
+            className="w-full border-card-foreground/40 text-card-foreground hover:bg-muted/40 hover:text-card-foreground font-body gap-2 py-6 text-base"
+            disabled={loading}
+            onClick={() => void handleOAuthLogin("apple")}
+          >
+            <svg className="w-5 h-5" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M17.05 20.28c-.98.95-2.05.88-3.08.4-1.09-.5-2.08-.48-3.24 0-1.44.62-2.2.44-3.06-.4C2.79 15.25 3.51 7.59 9.05 7.31c1.35.07 2.29.74 3.08.8 1.18-.24 2.31-.93 3.57-.84 1.51.12 2.65.72 3.4 1.8-3.12 1.87-2.38 5.98.48 7.13-.57 1.5-1.31 2.99-2.54 4.09zM12.03 7.25c-.15-2.23 1.66-4.07 3.74-4.25.29 2.58-2.34 4.5-3.74 4.25z"/>
+            </svg>
+            Continue with Apple
+          </Button>
+
           {/* Google OAuth — native Supabase */}
           <Button
             variant="outline"
-            className="w-full border-border text-card-foreground hover:bg-muted/40 font-body gap-2 py-6 text-base"
+            className="w-full border-card-foreground/40 text-card-foreground hover:bg-muted/40 hover:text-card-foreground font-body gap-2 py-6 text-base"
+            disabled={loading}
             onClick={() => void handleOAuthLogin("google")}
           >
             <svg className="w-5 h-5" viewBox="0 0 24 24">
@@ -205,24 +240,32 @@ const AuthModal = ({ open, onOpenChange, onAuthenticated, onBeforeRedirect }: Au
             Continue with Google
           </Button>
 
-          {/* Apple OAuth */}
-          <Button
-            variant="outline"
-            className="w-full border-border text-card-foreground hover:bg-muted/40 font-body gap-2 py-6 text-base"
-            onClick={() => void handleOAuthLogin("apple")}
-          >
-            <svg className="w-5 h-5" viewBox="0 0 24 24" fill="currentColor">
-              <path d="M17.05 20.28c-.98.95-2.05.88-3.08.4-1.09-.5-2.08-.48-3.24 0-1.44.62-2.2.44-3.06-.4C2.79 15.25 3.51 7.59 9.05 7.31c1.35.07 2.29.74 3.08.8 1.18-.24 2.31-.93 3.57-.84 1.51.12 2.65.72 3.4 1.8-3.12 1.87-2.38 5.98.48 7.13-.57 1.5-1.31 2.99-2.54 4.09zM12.03 7.25c-.15-2.23 1.66-4.07 3.74-4.25.29 2.58-2.34 4.5-3.74 4.25z"/>
-            </svg>
-            Continue with Apple
-          </Button>
-
-          <div className="flex items-center gap-3">
-            <div className="h-px flex-1 bg-border" />
-            <span className="text-xs text-muted-foreground font-body">
-              or use email
-            </span>
-            <div className="h-px flex-1 bg-border" />
+          {!showEmail ? (
+            <button
+              type="button"
+              onClick={() => setShowEmail(true)}
+              className="w-full min-h-[44px] font-body text-sm text-card-foreground underline underline-offset-4"
+            >
+              Use email instead
+            </button>
+          ) : (
+          <>
+          <div className="flex rounded-lg border border-border overflow-hidden" role="group" aria-label="New or returning">
+            {[true, false].map((signUp) => (
+              <button
+                key={String(signUp)}
+                type="button"
+                aria-pressed={isSignUp === signUp}
+                onClick={() => setIsSignUp(signUp)}
+                className={`flex-1 min-h-[44px] text-sm font-body font-medium transition-colors ${
+                  isSignUp === signUp
+                    ? "bg-primary text-primary-foreground"
+                    : "bg-transparent text-card-foreground"
+                }`}
+              >
+                {signUp ? "I'm new here" : "I have an account"}
+              </button>
+            ))}
           </div>
 
           {/* Email/password */}
@@ -259,9 +302,21 @@ const AuthModal = ({ open, onOpenChange, onAuthenticated, onBeforeRedirect }: Au
               className="w-full bg-primary text-primary-foreground hover:bg-primary/90 font-body"
               disabled={loading}
             >
-              {loading ? "..." : isSignUp ? "Create Account" : "Sign In"}
+              {loading ? "..." : isSignUp ? "Create my account" : "Sign in"}
             </Button>
+            {!isSignUp && (
+              <button
+                type="button"
+                onClick={() => void handleForgot()}
+                disabled={loading}
+                className="w-full min-h-[44px] font-body text-sm text-card-foreground underline underline-offset-4"
+              >
+                Forgot your password?
+              </button>
+            )}
           </form>
+          </>
+          )}
 
           <div className="pb-4" />
         </div>

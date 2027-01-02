@@ -7,7 +7,7 @@ import EraTooltip from "@/components/EraTooltip";
 import PlaySetlistButton from "@/components/PlaySetlistButton";
 import type { Database } from "@/integrations/supabase/types";
 
-type Setlist = Omit<Database["public"]["Tables"]["setlists"]["Row"], "share_token">;
+type Setlist = Omit<Omit<Database["public"]["Tables"]["setlists"]["Row"], "share_token">, "upvote_count">;
 
 interface SetlistCard {
   id: string;
@@ -16,7 +16,6 @@ interface SetlistCard {
   creator_name: string;
   creator_avatar: string | null;
   era_name: string | null;
-  upvote_count: number;
   play_count: number;
   song_count: number;
   preview_songs: string[];
@@ -91,7 +90,6 @@ const CommunityHighlights = () => {
           creator_name: profile?.display_name || "Unknown Head",
           creator_avatar: profile?.avatar_url || null,
           era_name: s.era_id ? eraMap.get(s.era_id) || null : null,
-          upvote_count: s.upvote_count,
           play_count: s.play_count,
           song_count: sSlots.length,
           preview_songs: previewSongs,
@@ -106,7 +104,7 @@ const CommunityHighlights = () => {
       const [trendingRes, newestRes] = await Promise.all([
         supabase
           .from("setlists")
-          .select("id, title, creator_id, description, era_id, is_public, is_collaborative, play_count, upvote_count, created_at, updated_at, playable_slot_count")
+          .select("id, title, creator_id, description, era_id, is_public, is_collaborative, play_count, created_at, updated_at, playable_slot_count")
           .eq("is_public", true)
           .gt("play_count", 0)
           .gte("updated_at", sevenDaysAgo)
@@ -114,7 +112,7 @@ const CommunityHighlights = () => {
           .limit(6),
         supabase
           .from("setlists")
-          .select("id, title, creator_id, description, era_id, is_public, is_collaborative, play_count, upvote_count, created_at, updated_at, playable_slot_count")
+          .select("id, title, creator_id, description, era_id, is_public, is_collaborative, play_count, created_at, updated_at, playable_slot_count")
           .eq("is_public", true)
           .order("created_at", { ascending: false })
           .limit(6),
@@ -266,11 +264,6 @@ const SetlistMiniCard = ({ setlist, index }: { setlist: SetlistCard; index: numb
         {setlist.play_count > 0 && (
           <span className="text-[10px] font-body text-muted-foreground flex items-center gap-0.5">
             ▶ {setlist.play_count}
-          </span>
-        )}
-        {setlist.upvote_count > 0 && (
-          <span className="text-[10px] font-body text-muted-foreground flex items-center gap-0.5">
-            ⚡ {setlist.upvote_count}
           </span>
         )}
         <span className="text-[10px] font-body text-muted-foreground ml-auto">

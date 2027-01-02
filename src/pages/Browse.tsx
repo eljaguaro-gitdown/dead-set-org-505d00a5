@@ -16,6 +16,7 @@ import PlaySetlistButton from "@/components/PlaySetlistButton";
 import { useFavorites } from "@/hooks/useFavorites";
 import { toast } from "sonner";
 import { featuredForWeek } from "@/lib/featuredRotation";
+import { fetchTopSaved, orderBySaves } from "@/lib/topSaved";
 import type { Database } from "@/integrations/supabase/types";
 
 type Setlist = Database["public"]["Tables"]["setlists"]["Row"];
@@ -81,6 +82,9 @@ const getEraColor = (eraName: string | null) => {
 
 const PAGE_SIZE = 18;
 
+const SETLIST_COLUMNS =
+  "id, title, creator_id, description, era_id, is_public, is_collaborative, play_count, upvote_count, created_at, updated_at";
+
 const Browse = () => {
   const navigate = useNavigate();
   const { isFavorite, toggleFavorite, isAuthenticated } = useFavorites();
@@ -92,7 +96,9 @@ const Browse = () => {
   const [search, setSearch] = useState("");
   const [eraFilter, setEraFilter] = useState<string>("all");
   const [showFavoritesOnly, setShowFavoritesOnly] = useState(false);
-  const [sortBy, setSortBy] = useState<"newest" | "oldest" | "most_upvoted" | "most_played">("newest");
+  const [sortBy, setSortBy] = useState<"newest" | "oldest" | "most_saved" | "most_played">(
+    () => (new URLSearchParams(window.location.search).get("sort") === "saved" ? "most_saved" : "newest"),
+  );
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [totalCount, setTotalCount] = useState(0);
 
@@ -145,7 +151,7 @@ const Browse = () => {
       // Now fetch the full rows for the three winners only.
       const { data } = await supabase
         .from("setlists")
-        .select("id, title, creator_id, description, era_id, is_public, is_collaborative, play_count, upvote_count, created_at, updated_at")
+        .select(SETLIST_COLUMNS)
         .in("id", picks.map((p) => p.id));
       if (!data || data.length === 0) return;
       const enriched = await enrichSetlists(data as unknown as Setlist[]);
@@ -159,7 +165,7 @@ const Browse = () => {
       const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
       const { data } = await supabase
         .from("setlists")
-        .select("id, title, creator_id, description, era_id, is_public, is_collaborative, play_count, upvote_count, created_at, updated_at")
+        .select(SETLIST_COLUMNS)
         .eq("is_public", true)
         .gt("play_count", 0)
         .gte("updated_at", sevenDaysAgo)
@@ -176,28 +182,51 @@ const Browse = () => {
 
   // Main fetch
   useEffect(() => {
+    let stale = false;
     const fetchSetlists = async () => {
       setLoading(true);
       setVisibleCount(PAGE_SIZE);
 
-      let query = supabase.from("setlists").select("id, title, creator_id, description, era_id, is_public, is_collaborative, play_count, upvote_count, created_at, updated_at", { count: "exact" }).eq("is_public", true);
+      let query = supabase.from("setlists").select(SETLIST_COLUMNS, { count: "exact" }).eq("is_public", true);
       if (eraFilter !== "all") query = query.eq("era_id", eraFilter);
 
       let orderCol = "created_at";
       let asc = false;
       if (sortBy === "oldest") { orderCol = "created_at"; asc = true; }
-      else if (sortBy === "most_upvoted") { orderCol = "upvote_count"; }
       else if (sortBy === "most_played") { orderCol = "play_count"; }
 
-      const { data, count } = await query.order(orderCol, { ascending: asc }).limit(200);
-      if (!data) { setLoading(false); return; }
-      setTotalCount(count || data.length);
+      const listing = query.order(orderCol, { ascending: asc }).limit(200);
+      const ranking = sortBy === "most_saved" ? await fetchTopSaved(100) : null;
+      const { data: listed, count } = await listing;
+      if (stale) return;
+      if (!listed) { setLoading(false); return; }
+      setTotalCount(count || listed.length);
+
+      let data = listed;
+      if (ranking && ranking.length > 0) {
+        // A well-saved setlist older than the newest 200 is not in the listing,
+        // so those are asked for by name. Everything unsaved follows, newest first.
+        const have = new Set(listed.map((s) => s.id));
+        const missing = ranking.map((r) => r.setlist_id).filter((id) => !have.has(id));
+        if (missing.length > 0) {
+          let rest = supabase.from("setlists").select(SETLIST_COLUMNS).eq("is_public", true).in("id", missing);
+          if (eraFilter !== "all") rest = rest.eq("era_id", eraFilter);
+          const { data: older } = await rest;
+          if (stale) return;
+          data = [...listed, ...(older ?? [])];
+        }
+        data = orderBySaves(data, ranking);
+      } else if (sortBy === "most_saved") {
+        toast.error("Couldn't sort by saves just now, so here's the newest.");
+      }
 
       const enriched = await enrichSetlists(data as unknown as Setlist[]);
+      if (stale) return;
       setSetlists(enriched);
       setLoading(false);
     };
     fetchSetlists();
+    return () => { stale = true; };
   }, [eraFilter, sortBy]);
 
   const enrichSetlists = async (data: Setlist[]): Promise<SetlistWithMeta[]> => {
@@ -281,14 +310,6 @@ const Browse = () => {
     <PageLayout>
       <SiteHeader large>
         <DancingBearButton />
-        {!isAuthenticated && (
-          <button
-            onClick={() => navigate("/auth")}
-            className="font-display text-sm tracking-[0.15em] text-foreground/75 hover:text-primary transition-colors uppercase"
-          >
-            Sign In
-          </button>
-        )}
       </SiteHeader>
 
       {/* Featured Section */}
@@ -363,7 +384,7 @@ const Browse = () => {
               </SelectTrigger>
               <SelectContent className="bg-card border-border">
                 <SelectItem value="newest" className="font-body text-xs">Newest</SelectItem>
-                <SelectItem value="most_upvoted" className="font-body text-xs">Most Upvoted</SelectItem>
+                <SelectItem value="most_saved" className="font-body text-xs">Most Saved</SelectItem>
                 <SelectItem value="most_played" className="font-body text-xs">Most Played</SelectItem>
                 <SelectItem value="oldest" className="font-body text-xs">Oldest</SelectItem>
               </SelectContent>
@@ -499,11 +520,6 @@ const FeaturedCard = ({ setlist, onClick }: { setlist: SetlistWithMeta; onClick:
             </EraTooltip>
           )}
           <span className="text-[11px] font-mono text-muted-foreground">{setlist.slot_count} songs</span>
-          {setlist.upvote_count > 0 && (
-            <span className="text-[11px] font-mono text-accent-foreground flex items-center gap-0.5">
-              <Zap className="w-2.5 h-2.5 fill-primary" /> {setlist.upvote_count}
-            </span>
-          )}
           {setlist.play_count > 0 && (
             <span className="text-[11px] font-mono text-muted-foreground flex items-center gap-0.5">
               <Play className="w-2.5 h-2.5" /> {setlist.play_count} plays
@@ -578,11 +594,6 @@ const SetlistCard = ({ setlist, index, onClick, isFav, onToggleFav }: { setlist:
             </EraTooltip>
           )}
           <span className="text-[11px] font-mono text-muted-foreground">{setlist.slot_count} songs</span>
-          {setlist.upvote_count > 0 && (
-            <span className="text-[11px] font-mono text-accent-foreground flex items-center gap-0.5">
-              <Zap className="w-2.5 h-2.5 fill-primary" /> {setlist.upvote_count}
-            </span>
-          )}
           {setlist.play_count > 0 && (
             <span className="text-[11px] font-mono text-muted-foreground flex items-center gap-0.5">
               <Play className="w-2.5 h-2.5" /> {setlist.play_count} plays

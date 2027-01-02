@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback } from "react";
 import { useParams, useNavigate, useLocation, Link } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
-import { ArrowLeft, Share2, Zap, Play, Heart, RefreshCw, Loader2, Headphones, VolumeX } from "lucide-react";
+import { ArrowLeft, Share2, Play, Heart, RefreshCw, Loader2, Headphones, VolumeX } from "lucide-react";
 import SetlistComments from "@/components/SetlistComments";
 import ReportDialog from "@/components/ReportDialog";
 import SafetyMenu from "@/components/SafetyMenu";
@@ -27,6 +27,8 @@ import { trackCtaClick } from "@/lib/trackCtaClick";
 import { SYNTHETIC_VERSION_DEFAULTS } from "@/lib/syntheticVersion";
 import { descriptionBy } from "@/lib/charlieCredit";
 import CharlieCredit from "@/components/CharlieCredit";
+import AuthModal from "@/components/AuthModal";
+import { clearPendingSave, setPendingSave, takePendingSave } from "@/lib/pendingSave";
 
 type Setlist = Omit<Database["public"]["Tables"]["setlists"]["Row"], "share_token">;
 type SetlistSlot = Database["public"]["Tables"]["setlist_slots"]["Row"];
@@ -64,16 +66,16 @@ const SetlistPoster = () => {
   const location = useLocation();
   const { user } = useAuth();
   const { playSingle, playSetlist: globalPlaySetlist, playingSlot } = useAudioPlayer();
-  const { isFavorite, toggleFavorite } = useFavorites();
+  const { isFavorite, toggleFavorite, saveFavorite } = useFavorites();
   const { isFavoriteVersion, toggleFavoriteSong } = useFavoriteSongs();
   const [setlist, setSetlist] = useState<Setlist | null>(null);
   const [slots, setSlots] = useState<EnrichedSlot[]>([]);
   const [creatorName, setCreatorName] = useState("Unknown Head");
   const [eraName, setEraName] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [hasUpvoted, setHasUpvoted] = useState(false);
-  const [upvoteCount, setUpvoteCount] = useState(0);
-  const [upvoting, setUpvoting] = useState(false);
+  const [signInOpen, setSignInOpen] = useState(false);
+  /** Bumped when a sign-in finishes on this page, so a waiting save goes through. */
+  const [signedInHere, setSignedInHere] = useState(0);
   const [hoveredSlot, setHoveredSlot] = useState<string | null>(null);
   const [shareFlowOpen, setShareFlowOpen] = useState(false);
   const [resolvedArchives, setResolvedArchives] = useState<Record<string, ArchiveResult | null>>({});
@@ -224,7 +226,6 @@ const SetlistPoster = () => {
 
       if (!setlistData) { setLoading(false); return; }
       setSetlist(setlistData);
-      setUpvoteCount(setlistData.upvote_count || 0);
 
       const [profileRes, eraRes, slotsRes] = await Promise.all([
         supabase.from("profiles").select("display_name").eq("user_id", setlistData.creator_id).single(),
@@ -316,11 +317,16 @@ const SetlistPoster = () => {
     setMeta("twitter:image", ogImageUrl);
   }, [setlist, slots, eraName, creatorName, id]);
 
+  // A signed-out fan pressed Save, then signed in: finish what they asked for.
+  // Google and Apple take the tab away on the web and bring it back here, so
+  // the request waits in sessionStorage.
   useEffect(() => {
-    if (!id || !user) return;
-    supabase.from("setlist_upvotes").select("id").eq("setlist_id", id).eq("user_id", user.id).maybeSingle()
-      .then(({ data }) => setHasUpvoted(!!data));
-  }, [id, user]);
+    if (!user || !id || !takePendingSave(id)) return;
+    void saveFavorite(id).then((ok) => {
+      if (ok) toast.success("Saved. It'll be here when you want it.");
+      else toast.error("Couldn't save that just now. Tap Save to try again.");
+    });
+  }, [user, id, signedInHere, saveFavorite]);
 
   useEffect(() => {
     let cancelled = false;
@@ -483,21 +489,17 @@ const SetlistPoster = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [setlist, id, user]);
 
-  const handleUpvote = async () => {
-    if (!user) { toast.error("Sign in to upvote"); navigate(`/auth?redirect=${encodeURIComponent(location.pathname)}`); return; }
-    if (!id || hasUpvoted || upvoting) return;
-    setUpvoting(true);
-    const { error } = await supabase.from("setlist_upvotes").insert({ setlist_id: id, user_id: user.id });
-    if (error) {
-      if (error.code === "23505") setHasUpvoted(true);
-      else toast.error("Couldn't upvote — try again");
-    } else {
-      setHasUpvoted(true);
-      setUpvoteCount((c) => c + 1);
-      await supabase.rpc("increment_upvote_count", { _setlist_id: id });
+  const handleSave = async () => {
+    if (!id) return;
+    if (!user) {
+      setPendingSave(id);
+      setSignInOpen(true);
+      return;
     }
-    setUpvoting(false);
+    if (!(await toggleFavorite(id))) toast.error("Couldn't save that just now. Tap Save to try again.");
   };
+
+  const isSaved = isFavorite(id || "");
 
   const shareUrl = `https://dead-set.org/setlist/${id}`;
   const ogShareUrl = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/og-image?id=${id}`;
@@ -1156,61 +1158,42 @@ const SetlistPoster = () => {
                 />
 
                 <div className="flex flex-col items-center gap-4">
-                  {/* Action buttons — larger for mobile */}
-                  <div className="flex items-center gap-4">
-                    {/* Upvote button — prominent */}
-                    <motion.button
-                      onClick={handleUpvote}
-                      disabled={hasUpvoted || upvoting}
-                      className={`flex items-center gap-2.5 px-6 py-3 rounded-xl font-body text-base transition-all ${
-                        hasUpvoted
-                          ? "text-[hsl(4_60%_45%)]"
-                          : "text-[hsl(28_20%_35%)] hover:text-[hsl(4_60%_45%)]"
-                      }`}
+                  {/* One action: keep this setlist. Hearts stayed and upvotes went
+                      (docs/releases/2027-01-02-play-first-home.md). */}
+                  <div className="w-full max-w-xs text-center">
+                    <button
+                      type="button"
+                      onClick={() => void handleSave()}
+                      aria-pressed={isSaved}
+                      className="w-full h-14 rounded-lg font-body text-lg font-bold flex items-center justify-center gap-2.5 transition-all active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[hsl(28_30%_15%)]"
                       style={{
-                        border: `2px solid ${hasUpvoted ? "hsl(4 60% 50% / 0.4)" : "hsl(28 20% 55% / 0.3)"}`,
-                        backgroundColor: hasUpvoted ? "hsl(4 60% 50% / 0.08)" : "transparent",
+                        color: "hsl(36 76% 9%)",
+                        border: `2px solid ${isSaved ? "hsl(28 30% 30%)" : "transparent"}`,
+                        background: isSaved ? "transparent" : "linear-gradient(135deg, #d4af37, #f3e5ab 45%, #c99a26) border-box",
                       }}
-                      whileTap={!hasUpvoted ? { scale: 0.95 } : {}}
                     >
-                      <Zap className={`w-5 h-5 ${hasUpvoted ? "fill-current" : ""}`} />
-                      <span className="font-bold tabular-nums text-lg">{upvoteCount}</span>
-                      <span className="text-sm opacity-70">{hasUpvoted ? "⚡ Upvoted" : "Upvote"}</span>
-                    </motion.button>
-
-                    {/* Favorite button — prominent */}
-                    <motion.button
-                      onClick={() => {
-                        if (!user) { toast.error("Sign in to save favorites"); navigate(`/auth?redirect=${encodeURIComponent(location.pathname)}`); return; }
-                        if (id) toggleFavorite(id);
-                      }}
-                      className={`flex items-center gap-2 px-5 py-3 rounded-xl font-body text-base transition-all ${
-                        isFavorite(id || "")
-                          ? "text-[hsl(340_70%_45%)]"
-                          : "text-[hsl(28_20%_35%)] hover:text-[hsl(340_70%_45%)]"
-                      }`}
-                      style={{
-                        border: `2px solid ${isFavorite(id || "") ? "hsl(340 70% 50% / 0.4)" : "hsl(28 20% 55% / 0.3)"}`,
-                        backgroundColor: isFavorite(id || "") ? "hsl(340 70% 50% / 0.08)" : "transparent",
-                      }}
-                      whileTap={{ scale: 0.95 }}
-                    >
-                      <Heart className={`w-5 h-5 ${isFavorite(id || "") ? "fill-current" : ""}`} />
-                      <span className="text-sm opacity-70">{isFavorite(id || "") ? "Saved" : "Save"}</span>
-                    </motion.button>
+                      <Heart className={`w-5 h-5 ${isSaved ? "fill-current" : ""}`} aria-hidden="true" />
+                      {isSaved ? "Saved" : "Save"}
+                    </button>
+                    {!isSaved && (
+                      <p className="font-body text-sm mt-2" style={{ color: "hsl(28 30% 20%)" }}>
+                        Save this setlist so you can find it again.
+                      </p>
+                    )}
                   </div>
 
                   {/* Signed-out conversion CTA — the friend who arrived from a shared
-                      link gets an invitation to build, not just upvote/save dead-ends. */}
+                      link gets an invitation to build as well as to save. */}
                   {!user && (
                     <button
                       onClick={() => {
                         void trackCtaClick("poster_build_setlist_guest_bottom", "/builder");
                         navigate("/builder");
                       }}
-                      className="w-full max-w-xs h-12 rounded-xl bg-primary text-primary-foreground font-display text-base shadow-md hover:brightness-110 active:scale-[0.98] transition-all flex items-center justify-center gap-2"
+                      className="w-full max-w-xs h-12 rounded-lg font-body text-base font-semibold active:scale-[0.98] transition-all flex items-center justify-center"
+                      style={{ color: "hsl(28 30% 15%)", border: "1.5px solid hsl(28 30% 30%)" }}
                     >
-                      Build your own dream show →
+                      Build your own dream show
                     </button>
                   )}
 
@@ -1287,6 +1270,22 @@ const SetlistPoster = () => {
           </div>
         </motion.article>
       </div>
+
+      <AuthModal
+        open={signInOpen}
+        surface="setlist_save"
+        returnTo={location.pathname}
+        onOpenChange={(open) => {
+          setSignInOpen(open);
+          if (!open) clearPendingSave();
+        }}
+        // The sheet closes itself first, which drops the waiting save. They did
+        // sign in, so put it back.
+        onAuthenticated={() => {
+          if (id) setPendingSave(id);
+          setSignedInHere((n) => n + 1);
+        }}
+      />
 
       {/* Share Flow with Show Plate */}
       <ShareFlow

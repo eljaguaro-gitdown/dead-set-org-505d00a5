@@ -4,6 +4,7 @@ import { motion } from "framer-motion";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useAudioSignature } from "@/hooks/useAudioSignature";
+import { fetchTopSaved, orderBySaves } from "@/lib/topSaved";
 import { getVariant } from "@/lib/abTest";
 import { COMMUNITY_FEED_OPTIMISTIC_INSERT, type CommunityFeedSetlist } from "@/lib/communityFeedEvents";
 
@@ -18,7 +19,7 @@ import { BROWSE_COMMUNITY_STORAGE_KEY, COMMUNITY_SECTION_ID } from "@/components
 import ShareAppButton from "@/components/ShareAppButton";
 import LastUpdatedBadge from "@/components/LastUpdatedBadge";
 import { Button } from "@/components/ui/button";
-import { ChevronRight, Instagram } from "lucide-react";
+import { ChevronRight, Heart, Instagram } from "lucide-react";
 import { getPostAuthRedirect } from "@/lib/postAuthRedirect";
 
 interface FeaturedSetlist {
@@ -26,8 +27,9 @@ interface FeaturedSetlist {
   title: string;
   creator_id: string;
   era_id: string | null;
-  upvote_count: number;
   play_count: number;
+  /** Only on the top list: saves by people other than the maker. */
+  save_count?: number;
   creator_name?: string;
   era_name?: string;
   song_count?: number;
@@ -40,7 +42,7 @@ const Index = () => {
   const { user, loading } = useAuth();
   useAudioSignature();
   const [featured, setFeatured] = useState<FeaturedSetlist[]>([]);
-  const [topRated, setTopRated] = useState<FeaturedSetlist[]>([]);
+  const [topSaved, setTopSaved] = useState<FeaturedSetlist[]>([]);
 
   // Auto-scroll to community section if (a) URL has the hash, or
   // (b) the visitor previously clicked an inline "Browse community" link.
@@ -89,7 +91,7 @@ const Index = () => {
       cancelled = true;
       clearTimeout(t);
     };
-  }, [location.hash, topRated.length, featured.length]);
+  }, [location.hash, topSaved.length, featured.length]);
 
   // Post-OAuth landing: if AuthModal set the marker before redirecting to
   // Google, route to the same smart destination email sign-in uses. Runs at
@@ -167,7 +169,7 @@ const Index = () => {
     const fetchFeatured = async () => {
       const { data: setlists } = await supabase
         .from("setlists")
-        .select("id, title, creator_id, era_id, upvote_count, play_count, created_at")
+        .select("id, title, creator_id, era_id, play_count, created_at")
         .eq("is_public", true)
         .order("created_at", { ascending: false })
         .limit(6);
@@ -243,19 +245,22 @@ const Index = () => {
     };
   }, []);
 
-  // Top rated community setlists — sorted by upvotes, then play count
+  // Top community setlists, by how many other heads saved them
   useEffect(() => {
-    const fetchTopRated = async () => {
-      const { data: setlists } = await supabase
-        .from("setlists")
-        .select("id, title, creator_id, era_id, upvote_count, play_count, created_at")
-        .eq("is_public", true)
-        .gt("upvote_count", 0)
-        .order("upvote_count", { ascending: false })
-        .order("play_count", { ascending: false })
-        .limit(8);
+    const fetchTopSavedSetlists = async () => {
+      const ranking = await fetchTopSaved(8);
+      // Could not be read, or nothing saved yet: no section, rather than a
+      // ranking by something the heading does not say.
+      if (!ranking || ranking.length === 0) return;
 
-      if (!setlists || setlists.length === 0) return;
+      const { data } = await supabase
+        .from("setlists")
+        .select("id, title, creator_id, era_id, play_count, created_at")
+        .eq("is_public", true)
+        .in("id", ranking.map((r) => r.setlist_id));
+      if (!data || data.length === 0) return;
+      const setlists = orderBySaves(data, ranking);
+      const saves = new Map(ranking.map((r) => [r.setlist_id, r.save_count]));
 
       const creatorIds = [...new Set(setlists.map((s) => s.creator_id))];
       const eraIds = [...new Set(setlists.map((s) => s.era_id).filter(Boolean))] as string[];
@@ -276,16 +281,17 @@ const Index = () => {
         countMap.set(s.setlist_id, (countMap.get(s.setlist_id) || 0) + 1);
       });
 
-      setTopRated(
+      setTopSaved(
         setlists.map((s) => ({
           ...s,
+          save_count: saves.get(s.id) ?? 0,
           creator_name: profileMap.get(s.creator_id) || "Unknown",
           era_name: s.era_id ? eraMap.get(s.era_id) || undefined : undefined,
           song_count: countMap.get(s.id) || 0,
         }))
       );
     };
-    fetchTopRated();
+    void fetchTopSavedSetlists();
   }, []);
 
   return (
@@ -298,7 +304,7 @@ const Index = () => {
         >
           Browse
         </button>
-        {user ? (
+        {user && (
           <>
             <button
               onClick={() => navigate("/my-setlists")}
@@ -313,13 +319,6 @@ const Index = () => {
               🎟️ Backstage
             </button>
           </>
-        ) : (
-          <button
-            onClick={() => navigate("/auth")}
-            className="font-mono text-xs sm:text-[10px] tracking-[0.2em] text-foreground/75 hover:text-foreground transition-colors uppercase min-h-[44px] flex items-center"
-          >
-            Sign In
-          </button>
         )}
       </SiteHeader>
 
@@ -340,24 +339,24 @@ const Index = () => {
       {/* Personal note — the soul (humans before algorithms) */}
       <PersonalNote />
 
-      {/* Top Community Setlists — sorted by upvotes */}
-      {topRated.length > 0 && (
+      {/* Top Community Setlists, ranked by saves */}
+      {topSaved.length > 0 && (
         <section id="top-community" className="py-16 sm:py-24 border-t border-border/30">
           <div className="px-6 sm:px-12 mb-10 max-w-3xl mx-auto text-center">
             <div className="font-mono text-[10px] tracking-[0.3em] text-dead-gold uppercase mb-3">
-              ⚡ Most Loved
+              Most saved
             </div>
             <h2 className="font-display italic text-3xl sm:text-5xl text-primary leading-tight">
               Top Community Setlists
             </h2>
             <p className="font-body text-base sm:text-lg text-foreground/75 mt-4 max-w-xl mx-auto">
-              The ones other Deadheads keep coming back to. Ranked by likes and plays.
+              The ones other Deadheads keep coming back to. Ranked by saves.
             </p>
           </div>
 
-          <div className="overflow-x-auto scrollbar-hide px-6 sm:px-12 snap-x snap-mandatory">
+          <div className="overflow-x-auto scrollbar-hide pt-3 px-6 sm:px-12 snap-x snap-mandatory">
             <div className="flex gap-4 sm:gap-5 min-w-max pb-2">
-              {topRated.map((setlist, i) => (
+              {topSaved.map((setlist, i) => (
                 <motion.button
                   key={setlist.id}
                   initial={{ opacity: 0, y: 12 }}
@@ -384,7 +383,9 @@ const Index = () => {
                   </Link>
                   <div className="flex items-center gap-3 mt-3 flex-wrap">
                     <span className="inline-flex items-center gap-1 text-sm font-mono text-accent-foreground tabular-nums">
-                      ⚡ {setlist.upvote_count}
+                      <Heart className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
+                      {setlist.save_count}
+                      <span className="sr-only">{setlist.save_count === 1 ? "save" : "saves"}</span>
                     </span>
                     {setlist.play_count > 0 && (
                       <span className="text-sm font-mono text-muted-foreground tabular-nums">
@@ -408,7 +409,7 @@ const Index = () => {
           <div className="flex justify-center mt-8">
             <Button
               variant="ghost"
-              onClick={() => navigate("/browse?sort=top")}
+              onClick={() => navigate("/browse?sort=saved")}
               className="font-mono text-[10px] tracking-[0.2em] text-foreground/75 hover:text-foreground uppercase gap-1.5"
             >
               See the full leaderboard
@@ -456,11 +457,6 @@ const Index = () => {
                     <h3 className="font-display text-base text-card-foreground truncate group-hover:text-primary transition-colors">
                       {setlist.title}
                     </h3>
-                    {setlist.upvote_count > 0 && (
-                      <span className="shrink-0 text-xs font-mono text-accent-foreground tabular-nums">
-                        ⚡ {setlist.upvote_count}
-                      </span>
-                    )}
                   </div>
                   <Link to={`/user/${setlist.creator_id}`} onClick={(e) => e.stopPropagation()} className="font-mono text-xs text-muted-foreground mt-1 truncate block hover:text-primary transition-colors">
                     by {setlist.creator_name}

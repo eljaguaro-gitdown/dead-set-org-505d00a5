@@ -4,6 +4,7 @@ import { Menu, Shield, MessageCircle, LogOut, User, UserX, Download, ListMusic, 
 import { motion } from "framer-motion";
 import CharlieMark from "@/components/CharlieMark";
 import ShareAppButton from "@/components/ShareAppButton";
+import SignInButton from "@/components/SignInButton";
 import AnnouncementsBell from "@/components/AnnouncementsBell";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useAuth } from "@/hooks/useAuth";
@@ -35,6 +36,7 @@ const SiteHeader = ({ children, large = false }: SiteHeaderProps) => {
   const { unreadCount } = useUnreadMessages(user);
   const { shouldShowReturn } = useHomeBase();
   const onBuilder = location.pathname.startsWith("/builder");
+  const onHome = location.pathname === "/";
   const cosmicCharlieCta = !onBuilder ? (
     <button
       onClick={() => navigate("/builder?wizard=true")}
@@ -194,12 +196,19 @@ const SiteHeader = ({ children, large = false }: SiteHeaderProps) => {
     <header className="border-b border-border/50 px-6 sm:px-12 py-4 sm:py-5 flex items-center justify-between">
       <button
         onClick={() => navigate("/")}
-        className="flex items-center gap-3 sm:gap-4 group"
+        className="flex max-sm:shrink-0 items-center gap-3 sm:gap-4 group"
       >
         <CharlieMark size={large ? (isMobile ? 36 : 48) : (isMobile ? 28 : 40)} />
         <span
           className={`font-display text-foreground tracking-tight transition-colors group-hover:text-primary ${
             large ? "text-xl sm:text-2xl md:text-3xl" : "text-lg sm:text-xl md:text-2xl"
+          } ${
+            // One line beside Sign in on the narrowest phones (320px).
+            user ? "max-[359px]:sr-only" : "whitespace-nowrap max-[359px]:text-base"
+          } ${
+            // Away from home the phone row also holds Build, and the name
+            // would run under it. The mark still goes home, and is still named.
+            isMobile && !onHome ? "sr-only" : ""
           }`}
         >
           Dead-Set.Org
@@ -219,6 +228,9 @@ const SiteHeader = ({ children, large = false }: SiteHeaderProps) => {
             {profileLink}
             {adminLink}
             {children}
+            {!user && (
+              <SignInButton className="font-mono text-xs tracking-wider text-foreground border border-foreground/50 rounded-md px-3 min-h-[44px] hover:bg-foreground/10 transition-colors uppercase whitespace-nowrap" />
+            )}
             {user && (
               <button
                 onClick={async () => { await signOut(); navigate("/"); }}
@@ -234,9 +246,14 @@ const SiteHeader = ({ children, large = false }: SiteHeaderProps) => {
               lives in the menu here: as a pill it pushed the hamburger, the
               only route to Delete Account, off a 375–390px screen. */}
           <div className="sm:hidden flex items-center gap-2">
-            {!nowPlaying && returnToSetlistsPill}
-            {cosmicCharlieCta}
-            {/* Persistent mobile: Announcements + Messages for logged-in, Sign In for repeat guests */}
+            {/* No room for this and Build at 320px; the browser's Back does the same. */}
+            {!nowPlaying && returnToSetlistsPill && (
+              <div className={onHome ? "" : "max-[359px]:hidden"}>{returnToSetlistsPill}</div>
+            )}
+            {/* On the home page building has its own button under the search,
+                so the top row belongs to Sign in and the menu. */}
+            {!onHome && cosmicCharlieCta}
+            {/* Always in reach: announcements and messages when signed in, Sign in when not */}
             {user ? (
               <>
                 <AnnouncementsBell variant="mobile" />
@@ -257,12 +274,7 @@ const SiteHeader = ({ children, large = false }: SiteHeaderProps) => {
                 </button>
               </>
             ) : (
-              <button
-                onClick={() => navigate("/auth")}
-                className="font-mono text-[10px] tracking-[0.15em] text-dead-gold border border-primary/40 rounded-md px-3 py-2.5 min-h-[44px] hover:bg-primary/10 transition-colors uppercase"
-              >
-                Sign In
-              </button>
+              <SignInButton className="font-body text-sm font-semibold text-foreground border border-foreground/60 rounded-md px-3.5 min-h-[44px] hover:bg-foreground/10 transition-colors whitespace-nowrap" />
             )}
             <Sheet>
               <SheetTrigger asChild>

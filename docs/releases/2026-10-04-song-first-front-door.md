@@ -145,3 +145,43 @@ Stated plainly so the review does not mistake them for results:
 - **The Songbook community tier needs its migration applied.** Without it,
   contributions fail silently — by design, so a saved guide never reads as
   failed, but the shelf will not fill.
+
+## The review (due 2026-10-18, written 2027-01-02)
+
+Written eleven weeks late. **Verdict: too few people to call it either way.**
+The closest match among the outcomes above is that people reached the page and
+few of them chose a song.
+
+PostHog, production host only, team and test accounts and bots excluded, counted
+in people. The before window is 14 days (Sep 20 to Oct 3) and the after window is
+15 (Oct 4 to 18).
+
+| | Before | After |
+|---|---|---|
+| Visitors | 25 | 39 |
+| Saw the home page | 23 | 29 |
+| Chose a song | 0 | 4 |
+| Reached a song's versions page | 0 | 5 |
+| Played the debut there (the primary ratio) | 0 | 1 of 5 |
+| Played the Songbook card on the home page | 0 | 2 |
+| Started any tape | 4 | 5 |
+| Shared from a versions page | 0 | 0 |
+| Saved a guide from a versions page | 0 | 0 |
+| Opened a community entry | 0 | 3 |
+| Started building as a guest | 0 | 2 |
+
+From the database, leaving out the admin account: setlists made went from 3 by 2
+people to 6 by 2 people, and new profiles from 3 to 2.
+
+- Plays held level: 4 people before and 5 after, about 17% of home viewers both
+  times. The page got more people to a song, not more people to a tape.
+- Building was not starved, which was the main fear.
+- No one shared or saved from a versions page.
+
+What weakens these numbers: the card was redesigned on Oct 8 and other changes
+shipped in the window; the exact publish time was never confirmed;
+`audio_play_started` fires on the tap, not the sound; and the 2026-10-16 bounce
+review found Facebook's link crawler and insiders still in some counts.
+
+**Decision:** keep song-first, and put a tape ahead of the search. See
+[`2027-01-02-play-first-home.md`](2027-01-02-play-first-home.md).

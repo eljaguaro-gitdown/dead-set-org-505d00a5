@@ -8,9 +8,9 @@
  * then played looked exactly like one that took 400ms. Every play entry point
  * now mints a tap synchronously (in the handler, before any await) and sends:
  *
- *   play_requested  { tap_id, surface, song_id, show_date, has_precomputed }
+ *   play_requested  { tap_id, surface, control, song_id, show_date, has_precomputed }
  *   then EXACTLY ONE of
- *   play_first_sound { tap_id, ms }                 first progress tick > 0
+ *   play_first_sound { tap_id, surface, control, ms }   first progress tick > 0
  *   play_failed      { tap_id, ms, kind, stage }    whichever way it died
  *
  * `stage` names the leg the tap was on: lookup (the Archive's search, or the
@@ -55,6 +55,25 @@ export type TapSurface =
   | "share_autoplay"
   | "other";
 
+/**
+ * Which button on that surface. `surface` says where the fan was; a setlist
+ * page alone has a Play all and a row per song, so it cannot say what they
+ * pressed. A handler that begins its own tap names its button. Otherwise the
+ * player knows enough: one slot is a song row, a queue is a Play all.
+ */
+export type TapControl =
+  | "home_card"
+  | "play_all"
+  | "song_row"
+  | "first_played"
+  | "milestone"
+  | "version_row"
+  | "suggestion"
+  | "stand_in"
+  | "retry"
+  | "player_queue"
+  | "ambient";
+
 export type TapStage = "lookup" | "metadata" | "match" | "redirect" | "buffer" | "gesture";
 
 export type TapFailKind =
@@ -70,6 +89,8 @@ export type TapFailKind =
   | "stopped";
 
 export interface TapMeta {
+  /** Which button was pressed. */
+  control?: TapControl;
   songId?: string | null;
   /** For the screen only (the digging card); never sent to analytics. */
   title?: string | null;
@@ -93,6 +114,7 @@ export interface TapRecord {
   event: "play_requested" | "play_first_sound" | "play_failed";
   tap_id: string;
   surface: TapSurface;
+  control?: TapControl | null;
   ms?: number;
   kind?: TapFailKind;
   stage?: TapStage;
@@ -169,6 +191,7 @@ const requestedRecord = (t: Tap): TapRecord => ({
   event: "play_requested",
   tap_id: t.id,
   surface: t.surface,
+  control: t.control ?? null,
   song_id: t.songId ?? null,
   show_date: t.showDate ?? null,
   has_precomputed: t.hasPrecomputed ?? null,
@@ -189,10 +212,10 @@ function mint(surface: TapSurface, meta: TapMeta): Tap {
   return tap;
 }
 
-function settle(tap: Tap, record: Omit<TapRecord, "tap_id" | "surface" | "at">): void {
+function settle(tap: Tap, record: Omit<TapRecord, "tap_id" | "surface" | "control" | "at">): void {
   if (tap.settled) return;
   tap.settled = true;
-  emit({ ...record, tap_id: tap.id, surface: tap.surface, at: Date.now() });
+  emit({ ...record, tap_id: tap.id, surface: tap.surface, control: tap.control ?? null, at: Date.now() });
   notify();
 }
 

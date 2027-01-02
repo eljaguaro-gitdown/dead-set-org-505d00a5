@@ -2,8 +2,7 @@
  * The Songbook card on the home page.
  *
  * What it promises has to be what it does: the night the stub names is the
- * night handed to the player, the count in the footer is the one the issue
- * shows, and a night the Archive says has no tape is never offered on the
+ * night handed to the player, and a night the Archive says has no tape is never offered on the
  * front page.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -108,8 +107,10 @@ const renderCard = (s: SongbookSpotlight) =>
   );
 
 const stub = () => screen.getByRole("button", { name: /^(Play|Stop) / });
-const kicker = () => stub().querySelector(".sb-cue__kicker")?.textContent;
-const nightLine = () => stub().querySelector(".sb-cue__night")?.textContent;
+const kicker = () => stub().textContent;
+/** The date and the room, each on its own line above the button. */
+const nightLine = () =>
+  [...document.querySelectorAll(".sb-spot__night span")].map((n) => n.textContent).join(" · ");
 const lastSlot = () => mocks.playSingle.mock.calls.at(-1)?.[0] as {
   id: string;
   version: { show_date: string; archive_org_url: string | null; id: string };
@@ -126,58 +127,26 @@ beforeEach(() => {
 });
 
 describe("SongbookSpotlightCard — what it says", () => {
-  it("reads as the issue, compressed: headline, lifespan, one night, what's inside", () => {
-    renderCard(crazyFingers());
-    expect(screen.getByRole("heading", { name: "Crazy Fingers" })).toBeInTheDocument();
-    expect(screen.getByText("They put it down for 417 shows. It came back a different song.")).toBeInTheDocument();
-    expect(screen.getByRole("img", { name: "First played June 17, 1975, played 145 times, last played July 5, 1995" }))
-      .toBeInTheDocument();
-    expect(norm(kicker())).toBe("Hear the first one");
-    expect(norm(nightLine())).toBe("June 17, 1975 · Winterland Arena");
-
-    const read = screen.getByRole("link");
-    expect(read).toHaveAttribute("href", "/songbook/crazy-fingers");
-    expect(norm(read.textContent)).toBe(
-      "7sleepers you probably haven't heardReal regard, almost no attention.Read Vol. 2 →",
+  it("names the song, the night and the room, then one play button, then the credit", () => {
+    const { container } = renderCard(crazyFingers());
+    expect(norm(container.querySelector("article")!.textContent)).toBe(
+      "This week in the SongbookCrazy FingersJune 17, 1975Winterland ArenaPlay the first one" +
+        "On tape, thanks to the tapers and the Internet Archive.",
     );
+    expect(screen.getAllByRole("button")).toHaveLength(1);
+    expect(stub()).toHaveAccessibleName("Play the first one: Crazy Fingers, June 17, 1975 · Winterland Arena");
   });
 
-  it("prints the issue's note when it offers the last night", () => {
-    mocks.findRecordingForDate.mockResolvedValue({ url: "u", directTrackUrl: "t", venue: "v" });
-    renderCard(crazyFingers({ first: end({ which: "first", year: "1975" }) }));
-    expect(norm(kicker())).toBe("Hear the last one");
-    expect(stub()).toHaveTextContent("three shows before the band's last night");
+  it("keeps the issue one tap away, on the song's name", () => {
+    renderCard(crazyFingers());
+    expect(screen.getByRole("link", { name: "Crazy Fingers" })).toHaveAttribute("href", "/songbook/crazy-fingers");
   });
 
-  it("names nobody on a community entry, counts its nights, and never calls it an issue or claims sleepers", () => {
+  it("names nobody on a community entry and never calls it an issue", () => {
     mocks.findRecordingForDate.mockResolvedValue(null);
     const { container } = renderCard(althea());
-    expect(container.querySelector(".sb-spot__hook")).toBeNull();
-    expect(screen.queryByText(/mapped by/i)).toBeNull();
-    const read = screen.getByRole("link");
-    expect(read).toHaveAttribute("href", "/songbook/althea");
-    expect(norm(read.textContent)).toBe("6nights worth knowingRead the guide →");
-    expect(screen.queryByText(/sleeper/i)).toBeNull();
-    expect(screen.queryByText(/Vol\./)).toBeNull();
-  });
-
-  it("says one sleeper in the singular", () => {
-    renderCard(crazyFingers({ finding: { kind: "sleepers", count: 1 } }));
-    expect(norm(screen.getByRole("link").textContent)).toBe(
-      "1sleeper you probably haven't heardReal regard, almost no attention.Read Vol. 2 →",
-    );
-  });
-
-  it("says one night in the singular", () => {
-    mocks.findRecordingForDate.mockResolvedValue(null);
-    renderCard(althea(1));
-    expect(norm(screen.getByRole("link").textContent)).toBe("1night worth knowingRead the guide →");
-  });
-
-  it("claims nothing in the footer when there is nothing to count", () => {
-    mocks.findRecordingForDate.mockResolvedValue(null);
-    renderCard(althea(0));
-    expect(norm(screen.getByRole("link").textContent)).toBe("Read the guide →");
+    expect(container.textContent).not.toMatch(/mapped by|Vol\.|issue/i);
+    expect(screen.getByRole("link", { name: "Althea" })).toHaveAttribute("href", "/songbook/althea");
   });
 });
 
@@ -227,7 +196,7 @@ describe("SongbookSpotlightCard — the night it plays", () => {
       date === "1978-08-31" ? null : { url: "https://archive.org/details/gd95-07-09", directTrackUrl: "t", venue: "Soldier Field" },
     );
     renderCard(shakedown());
-    await waitFor(() => expect(norm(kicker())).toBe("Hear the last one"));
+    await waitFor(() => expect(norm(kicker())).toBe("Play the last one"));
     expect(norm(nightLine())).toBe("July 9, 1995 · Soldier Field");
     await waitFor(() => expect(mocks.findRecordingForDate).toHaveBeenCalledWith("Shakedown Street", "1995-07-09"));
     fireEvent.click(stub());
@@ -242,7 +211,7 @@ describe("SongbookSpotlightCard — the night it plays", () => {
         : { url: "https://archive.org/details/gd95-07-09", directTrackUrl: "t", venue: "Soldier Field" },
     );
     renderCard(shakedown());
-    await waitFor(() => expect(norm(kicker())).toBe("Hear the last one"));
+    await waitFor(() => expect(norm(kicker())).toBe("Play the last one"));
   });
 
   it("offers no night at all when neither end is on tape, and keeps the way into the issue", async () => {
@@ -250,7 +219,9 @@ describe("SongbookSpotlightCard — the night it plays", () => {
     renderCard(shakedown());
     await waitFor(() => expect(screen.queryByRole("button")).toBeNull());
     expect(mocks.findRecordingForDate).toHaveBeenCalledTimes(2);
-    expect(screen.getByRole("link")).toHaveAttribute("href", "/songbook/shakedown-street");
+    expect(screen.getByRole("link", { name: "Read Vol. 1" })).toHaveAttribute("href", "/songbook/shakedown-street");
+    // Nothing to play, so nothing may claim to be on tape.
+    expect(screen.queryByText(/On tape/)).toBeNull();
   });
 
   it("keeps the offer when the Archive could not be ASKED — a failed lookup is not an answer", async () => {
@@ -258,7 +229,7 @@ describe("SongbookSpotlightCard — the night it plays", () => {
     renderCard(shakedown());
     await waitFor(() => expect(mocks.findRecordingForDate).toHaveBeenCalledTimes(1));
     await act(async () => {});
-    expect(norm(kicker())).toBe("Hear the first one");
+    expect(norm(kicker())).toBe("Play the first one");
     expect(mocks.findRecordingForDate).toHaveBeenCalledTimes(1);
     // The tap hands over the night alone, so the player asks again and says
     // which failure it was if it fails twice.
@@ -286,9 +257,9 @@ describe("SongbookSpotlightCard — the night it plays", () => {
     mocks.playingSlot = { id: "hero-songbook-crazy-fingers-first" };
     mocks.transportError = "Couldn't reach the Archive just now. Tap play to try again.";
     renderCard(crazyFingers());
-    expect(norm(kicker())).toBe("Hear the first one");
+    expect(norm(kicker())).toBe("Play the first one");
     expect(stub()).toHaveAccessibleName(
-      "Play Crazy Fingers, the first time they played it: June 17, 1975 · Winterland Arena",
+      "Play the first one: Crazy Fingers, June 17, 1975 · Winterland Arena",
     );
     fireEvent.click(stub());
     expect(mocks.stopPlayback).not.toHaveBeenCalled();
@@ -299,7 +270,7 @@ describe("SongbookSpotlightCard — the night it plays", () => {
   it("does not read another song's playback as its own", () => {
     mocks.playingSlot = { id: "hero-songbook-shakedown-street-first" };
     renderCard(crazyFingers());
-    expect(norm(kicker())).toBe("Hear the first one");
+    expect(norm(kicker())).toBe("Play the first one");
     fireEvent.click(stub());
     expect(mocks.stopPlayback).not.toHaveBeenCalled();
     expect(mocks.playSingle).toHaveBeenCalledTimes(1);
