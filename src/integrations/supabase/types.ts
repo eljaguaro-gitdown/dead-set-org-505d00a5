@@ -2444,6 +2444,10 @@ export type Database = {
         Args: { p_issue_id: string; p_note?: string; p_status: string }
         Returns: undefined
       }
+      setlist_creator_is: {
+        Args: { _creator_id: string; _setlist_id: string }
+        Returns: boolean
+      }
       setlist_has_share_token: {
         Args: { _setlist_id: string }
         Returns: boolean
