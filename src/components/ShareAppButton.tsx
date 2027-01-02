@@ -118,7 +118,9 @@ const ShareAppButton = ({ variant = "icon", className = "" }: ShareAppButtonProp
   }
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    // Modal in the menu: the open menu locks scrolling for everything outside
+    // it, this list included, and a modal list keeps its own.
+    <Popover open={open} onOpenChange={setOpen} modal={variant === "full"}>
       <PopoverTrigger asChild>
         {variant === "full" ? (
           <Button
@@ -140,9 +142,13 @@ const ShareAppButton = ({ variant = "icon", className = "" }: ShareAppButtonProp
       </PopoverTrigger>
       <PopoverContent
         align="end"
-        className="w-[220px] bg-card border-border p-2 space-y-1"
+        collisionPadding={8}
+        // In a short window (a phone on its side) the options sit two across so
+        // all six show at once. Scrolling is the backstop, not the plan: a list
+        // cut off between rows gives no hint that there is more.
+        className="w-[220px] bg-card text-card-foreground border-border p-2 space-y-1 max-h-[var(--radix-popover-content-available-height)] overflow-y-auto overscroll-contain [@media(max-height:560px)]:grid [@media(max-height:560px)]:grid-cols-2 [@media(max-height:560px)]:w-[304px] [@media(max-height:560px)]:space-y-0"
       >
-        <p className="font-display text-sm text-card-foreground px-2 pt-1 pb-2">
+        <p className="col-span-2 font-display text-sm text-card-foreground px-2 pt-1 pb-2">
           Share Dead Set
         </p>
 
