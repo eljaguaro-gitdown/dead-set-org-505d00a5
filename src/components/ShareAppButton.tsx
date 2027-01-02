@@ -98,7 +98,7 @@ const ShareAppButton = ({ variant = "icon", className = "" }: ShareAppButtonProp
         <Button
           variant="outline"
           onClick={handleNativeShare}
-          className={`gap-2 border-border text-foreground hover:bg-muted font-body ${className}`}
+          className={`gap-2 border-border text-foreground hover:bg-foreground/10 hover:text-foreground font-body ${className}`}
         >
           <Share2 className="w-4 h-4" />
           Share with a Friend
@@ -123,7 +123,7 @@ const ShareAppButton = ({ variant = "icon", className = "" }: ShareAppButtonProp
         {variant === "full" ? (
           <Button
             variant="outline"
-            className={`gap-2 border-border text-foreground hover:bg-muted font-body ${className}`}
+            className={`gap-2 border-border text-foreground hover:bg-foreground/10 hover:text-foreground font-body ${className}`}
           >
             <Share2 className="w-4 h-4" />
             Share with a Friend
