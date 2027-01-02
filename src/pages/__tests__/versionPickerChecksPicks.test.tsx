@@ -15,6 +15,7 @@ let mockUser: { id: string } | null = null;
 const NO_PARAMS = new URLSearchParams();
 let params = NO_PARAMS;
 const toastInfo = vi.fn();
+const toastError = vi.fn();
 const findNight = vi.fn(async (..._a: unknown[]) => null);
 const captureEvent = vi.fn();
 
@@ -51,7 +52,7 @@ vi.mock("@/lib/songbookContribution", () => ({
   SONGBOOK_ADDED_TITLE: "", SONGBOOK_ADDED_BODY: "",
 }));
 vi.mock("sonner", () => ({
-  toast: { error: vi.fn(), info: (m: string) => toastInfo(m), success: vi.fn(), dismiss: vi.fn() },
+  toast: { error: (m: string) => toastError(m), info: (m: string) => toastInfo(m), success: vi.fn(), dismiss: vi.fn() },
 }));
 
 const SONGS = [
@@ -68,6 +69,8 @@ const PICKS = [
   { showDate: "1980-05-08", venue: "Glens Falls", city: null, eraName: null, archiveUrl: null, whyThisVersion: "Spring." },
 ];
 let picks = PICKS;
+/** Holds back the catalog query when a test sets it. */
+let holdCatalog: Promise<void> | null = null;
 const inserted: Record<string, unknown[]> = {};
 
 /** `eq` filters by song, so a catalog song and an uncatalogued one differ. */
@@ -83,7 +86,8 @@ const table = (name: string) => {
     insert: (r: unknown) => { (inserted[name] ??= []).push(r); return api; },
     single: async () => ({ data: { id: "new" }, error: null }),
     maybeSingle: async () => ({ data: null, error: null }),
-    then: (res: (v: unknown) => unknown) => Promise.resolve({ data: rows, error: null }).then(res),
+    then: (res: (v: unknown) => unknown) =>
+      (name === "notable_versions" && holdCatalog ? holdCatalog : Promise.resolve()).then(() => ({ data: rows, error: null })).then(res),
   };
   return api;
 };
@@ -122,6 +126,8 @@ beforeEach(() => {
   asked.length = 0;
   for (const k of Object.keys(inserted)) delete inserted[k];
   toastInfo.mockReset();
+  toastError.mockReset();
+  holdCatalog = null;
   captureEvent.mockReset();
   findNight.mockReset();
   findNight.mockImplementation(async () => null);
@@ -393,6 +399,32 @@ describe("keeping them as a guide", () => {
     expect(notes().filter((n) => n.includes("1979-08-04"))).toHaveLength(1);
     expect(notes()).toHaveLength(4);
     expect(inserted.setlists).toHaveLength(1);
+  });
+
+  it.each([
+    ["Charlie comes back with no picks", []],
+    ["every pick is ruled out", PICKS],
+  ])("saves nothing when %s", async (_n, p) => {
+    params = new URLSearchParams("then=save");
+    picks = p;
+    check = answer(Object.fromEntries(PICKS.map((x) => [x.showDate, "not_played"])));
+    render(<VersionPicker />);
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith(expect.stringMatching(/None of these nights hold up/)));
+    expect(inserted.setlists).toBeUndefined();
+  });
+
+  it("coming back to save a catalog song, waits for its nights to load", async () => {
+    let release!: () => void;
+    holdCatalog = new Promise<void>((r) => { release = r; });
+    slug = "althea";
+    params = new URLSearchParams("then=save");
+    render(<VersionPicker />);
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    expect(inserted.setlists).toBeUndefined();
+    expect(toastError).not.toHaveBeenCalled();
+    await act(async () => release());
+    await saved();
+    expect(notes().some((n) => n.includes("1980-05-16"))).toBe(true);
   });
 
   it("asks again about a night that got no answer, and leaves it out if it fails then", async () => {

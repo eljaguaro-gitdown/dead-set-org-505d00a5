@@ -829,7 +829,9 @@ const VersionPicker = () => {
         // reasons. Otherwise the reasons are the curated blurbs.
         charlie ? "charlie" : "dead_set",
       );
-      if (guideSongs.length === 0) {
+      // The first and last nights alone are not a guide, and a saved one can
+      // become the song's Songbook entry. Needs at least one pick that held up.
+      if (picks.length === 0) {
         toast.error("None of these nights hold up. Try again in a moment.");
         return;
       }
