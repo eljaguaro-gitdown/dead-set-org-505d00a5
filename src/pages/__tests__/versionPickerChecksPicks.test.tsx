@@ -13,6 +13,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 let slug = "lost-sailor";
 let mockUser: { id: string } | null = null;
 const toastInfo = vi.fn();
+const findNight = vi.fn(async (..._a: unknown[]) => null);
 const captureEvent = vi.fn();
 
 vi.mock("react-router-dom", async () => {
@@ -40,7 +41,7 @@ vi.mock("@/lib/archiveOrg", () => ({
   findRecordingForDate: async () => null,
   findManyArchiveRecordings: async () => [],
 }));
-vi.mock("@/lib/tapeIndex", () => ({ findNight: async () => null, prefetchNights: vi.fn() }));
+vi.mock("@/lib/tapeIndex", () => ({ findNight: (...a: unknown[]) => findNight(...a), prefetchNights: vi.fn() }));
 vi.mock("@/lib/instagramShare", () => ({ shareToInstagram: vi.fn() }));
 vi.mock("@/lib/versionsShareCard", () => ({ renderVersionsCard: () => null, loadCardFonts: async () => undefined }));
 vi.mock("@/lib/songbookContribution", () => ({
@@ -120,6 +121,7 @@ beforeEach(() => {
   for (const k of Object.keys(inserted)) delete inserted[k];
   toastInfo.mockReset();
   captureEvent.mockReset();
+  findNight.mockClear();
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
@@ -202,6 +204,16 @@ describe("Charlie's picks on the song page", () => {
     expect(rows()).toEqual(verdict === "played" ? ["Oct 27, 1979", "Aug 4, 1979"] : ["Oct 27, 1979"]);
   });
 
+  it("doesn't look the milestones up again for every night that arrives", async () => {
+    const c = byHand();
+    render(<VersionPicker />);
+    await waitFor(() => expect(c.waiting.size).toBe(3));
+    const lookups = findNight.mock.calls.length;
+    await c.say("1979-10-27", "played");
+    await c.say("1980-05-08", "played");
+    expect(findNight).toHaveBeenCalledTimes(lookups);
+  });
+
   it("asks once per night, three at a time", async () => {
     picks = ["1979-10-27", "1979-10-27", "1983-10-17", "1980-05-08", "1981-05-02", "1982-08-07"]
       .map((showDate) => ({ ...PICKS[0], showDate }));
@@ -259,7 +271,8 @@ describe("Charlie's picks on the song page", () => {
   });
 
   it("drops late answers for the last song when the page moves to another", async () => {
-    picks = [...PICKS, { ...PICKS[0], showDate: "1981-05-02" }];
+    // Five nights: one answered, three out, one still waiting its turn.
+    picks = [...PICKS, { ...PICKS[0], showDate: "1981-05-02" }, { ...PICKS[0], showDate: "1982-08-07" }];
     const c = byHand();
     const { rerender } = render(<VersionPicker />);
     await waitFor(() => expect(c.waiting.size).toBe(3));
@@ -315,6 +328,7 @@ describe("keeping them as a guide", () => {
     expect(guide).toContain("1979-10-27");
     expect(guide).toContain("1980-05-08");
     expect(inserted.setlists).toHaveLength(1);
+    await waitFor(() => expect(screen.getByRole("button", { name: /keep as a listening guide/i })).toBeEnabled());
   });
 
   it("asks again about a night that got no answer, and leaves it out if it fails then", async () => {
