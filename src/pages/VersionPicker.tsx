@@ -52,7 +52,7 @@ import {
   type MilestoneTape,
 } from "@/lib/firstLastPlayed";
 import { buildGuideSongs, reindexMilestones } from "@/lib/listeningGuide";
-import { checkNights, checkNightsWithin, droppedPicksMessage, splitByVerdict, type PickVerdict } from "@/lib/checkNights";
+import { checkNights, checkNightsEach, droppedPicksMessage, splitByVerdict, type PickVerdict } from "@/lib/checkNights";
 import TapeHunt from "@/components/TapeHunt";
 import { captureEvent } from "@/lib/posthog";
 import { findNight, prefetchNights } from "@/lib/tapeIndex";
@@ -127,6 +127,9 @@ const fmtDate = (iso: string | null) => {
   return `${months[m - 1]} ${d}, ${y}`;
 };
 
+/** Stands in for the list while nights are still being checked; one identity, so effects don't re-run per night. */
+const NOT_SETTLED: PickerVersion[] = [];
+
 /** One id, so the oops card can take the hero's fallback toast down. */
 const HERO_FALLBACK_TOAST = "version-picker-hero-fallback";
 
@@ -156,9 +159,12 @@ const VersionPicker = () => {
   const [milestones, setMilestones] = useState<MilestoneEntry[]>([]);
   const [feature, setFeature] = useState<PickerFeature | null>(null);
   // Charlie's picks, for the songs nobody has ranked yet.
-  const [charlie, setCharlie] = useState<{ linerNotes: string; verdicts: Map<string, PickVerdict> } | null>(null);
+  const [charlie, setCharlie] = useState<{ linerNotes: string; picked: Set<string>; verdicts: Map<string, PickVerdict> } | null>(null);
+  /** True until Charlie has answered and every one of his nights is checked. */
   const [charlieLoading, setCharlieLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  /** Keep was tapped while nights were still coming in: save once they're in. */
+  const [keepWhenReady, setKeepWhenReady] = useState(false);
   /** Which sign-in invite is open, if any. Null means nothing is in the way. */
   const [invite, setInvite] = useState<InviteIntent | null>(null);
   /** Set when this guide was the first to map its song. Holds the setlist id. */
@@ -174,6 +180,8 @@ const VersionPicker = () => {
    * why it has to be measured rather than hardcoded.
    */
   const playerHeight = useGlobalPlayerHeight();
+  /** The list once it has stopped growing, for lookups that read all of it. */
+  const settledVersions = charlieLoading ? NOT_SETTLED : versions;
 
   useEffect(() => {
     if (!user) { setProfileName(null); return; }
@@ -210,7 +218,7 @@ const VersionPicker = () => {
   useEffect(() => {
     // hasVoteData rather than `voted`, which is derived further down the
     // component — same predicate, available here.
-    if (!song || hasVoteData(versions) || versions.length === 0) return;
+    if (!song || hasVoteData(settledVersions) || settledVersions.length === 0) return;
     let cancelled = false;
     (async () => {
       try {
@@ -248,7 +256,7 @@ const VersionPicker = () => {
       }
     })();
     return () => { cancelled = true; };
-  }, [song, versions]);
+  }, [song, settledVersions]);
 
   /**
    * Finish what they came back for.
@@ -280,11 +288,13 @@ const VersionPicker = () => {
   useEffect(() => {
     if (!slug) return;
     let cancelled = false;
+    const leaving = new AbortController();
     setLoading(true);
     setNotFound(false);
     // The last song's picks, verdicts and spinner don't carry over to this one.
     setCharlie(null);
     setCharlieLoading(false);
+    setKeepWhenReady(false);
     (async () => {
       const [{ data: songs }, { data: eras }] = await Promise.all([
         supabase.from("songs").select("id, title, times_played, first_played, last_played"),
@@ -334,17 +344,21 @@ const VersionPicker = () => {
           // 1983-10-17, ticket 178). Only a night both records rule out is
           // left off; a record that can't be reached rules out nothing.
           //
-          // Not awaited: the Songbook issue and the page-view event below
-          // should not wait on it. The crates line stays up until it settles.
-          const showPicks = async () => {
-            const verdicts = await checkNightsWithin(match.title, picked.map((pv) => pv.showDate ?? ""));
-            if (cancelled) return;
-            const { kept } = splitByVerdict(picked, verdicts);
-            // Nothing held up: the page says it has nothing, and the notes,
-            // which were written about those nights, stay off it too.
-            if (kept.length === 0) return;
-            setVersions(
-              kept.map((pv, i) => ({
+          // Each night goes on the END of the list as it clears, so nothing
+          // already on screen moves. Not awaited: the Songbook issue and the
+          // page-view event below should not wait on it.
+          if (picked.length > 0) {
+            checking = true;
+            const dayOf = (pv: { showDate: string }) => pv.showDate?.slice(0, 10) ?? "";
+            const days = picked.map(dayOf);
+            const verdicts = new Map<string, PickVerdict>();
+            // One index read for all of them, not one per arrival.
+            prefetchNights(days.map((d) => ({ songId: match.id, showDate: d })));
+            void checkNightsEach(match.title, days, (day, verdict) => {
+              verdicts.set(day, verdict);
+              setCharlie({ linerNotes: ex?.linerNotes ?? "", picked: new Set(days), verdicts: new Map(verdicts) });
+              if (verdict === "not_played") return;
+              const cleared = picked.flatMap((pv, i) => dayOf(pv) !== day ? [] : [{
                 id: `charlie-${i}-${pv.showDate}`,
                 show_date: pv.showDate,
                 venue: pv.venue,
@@ -356,13 +370,9 @@ const VersionPicker = () => {
                 blurb: pv.whyThisVersion,
                 is_benchmark: false,
                 archive_org_url: pv.archiveUrl,
-              })),
-            );
-            setCharlie({ linerNotes: ex?.linerNotes ?? "", verdicts });
-          };
-          if (picked.length > 0) {
-            checking = true;
-            void showPicks()
+              }]);
+              setVersions((prev) => [...prev, ...cleared]);
+            }, { signal: leaving.signal })
               .catch((e) => console.error("[VersionPicker] showing Charlie's picks failed", e))
               .finally(() => {
                 if (!cancelled) setCharlieLoading(false);
@@ -389,7 +399,7 @@ const VersionPicker = () => {
       }
       captureEvent("version_picker_viewed", { song_id: match.id, song_title: match.title });
     })();
-    return () => { cancelled = true; };
+    return () => { cancelled = true; leaving.abort(); };
   }, [slug]);
 
   // First/last played, resolved once the versions are in — same rule the
@@ -400,7 +410,7 @@ const VersionPicker = () => {
     (async () => {
       const dates = [song.first_played, song.last_played].filter((d): d is string => !!d);
       const needed = dates.filter(
-        (d) => !versions.some((v) => v.show_date?.slice(0, 10) === d.slice(0, 10)),
+        (d) => !settledVersions.some((v) => v.show_date?.slice(0, 10) === d.slice(0, 10)),
       );
       // A lookup that failed is not a night without a tape: keep its date and
       // claim nothing about it. Catching per date also keeps one bad night
@@ -422,7 +432,7 @@ const VersionPicker = () => {
       setMilestones(
         buildMilestones(
           song,
-          versions.map((v) => ({
+          settledVersions.map((v) => ({
             showDate: v.show_date ?? "",
             venue: v.venue,
             city: v.city,
@@ -434,7 +444,7 @@ const VersionPicker = () => {
       );
     })();
     return () => { cancelled = true; };
-  }, [song, versions]);
+  }, [song, settledVersions]);
 
   const voted = hasVoteData(versions);
   const leader = leaderVotes(versions);
@@ -578,7 +588,9 @@ const VersionPicker = () => {
    */
   const arc = useMemo(() => {
     const dated = versions.filter((v) => v.show_date);
-    if (dated.length < 2) return null;
+    // Charlie's nights arrive one at a time. Draw the line with the first, so
+    // it doesn't open above the list, and push it down, with the second.
+    if (dated.length < (charlie ? 1 : 2)) return null;
     const years = dated.map((v) => Number(v.show_date!.slice(0, 4)));
     const startYear = Math.min(...years, song?.first_played ? Number(song.first_played.slice(0, 4)) : Infinity);
     const endYear = Math.max(...years, song?.last_played ? Number(song.last_played.slice(0, 4)) : -Infinity);
@@ -604,7 +616,7 @@ const VersionPicker = () => {
         lead: v.votes != null && v.votes === lead,
       })),
     };
-  }, [versions, song]);
+  }, [versions, song, charlie]);
 
   /**
    * Play a milestone night — the debut or the last time — when the explorer
@@ -763,6 +775,11 @@ const VersionPicker = () => {
       setInvite("save");
       return;
     }
+    // A guide is the whole list, not however much of it has cleared so far.
+    if (loading || charlieLoading) {
+      setKeepWhenReady(true);
+      return;
+    }
     setSaving(true);
     try {
       let picks = shown.map((v) => ({
@@ -869,6 +886,14 @@ const VersionPicker = () => {
       setSaving(false);
     }
   };
+
+  useEffect(() => {
+    if (!keepWhenReady || !song || loading || charlieLoading) return;
+    setKeepWhenReady(false);
+    void saveAsGuide();
+    // saveAsGuide is this render's, so it sees the finished list.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [keepWhenReady, song, loading, charlieLoading]);
 
   /** Where /auth sends the reader back to, carrying what they were trying to do. */
   const authHref = (then: InviteIntent) =>
@@ -982,7 +1007,13 @@ const VersionPicker = () => {
 
   const milestoneFor = (v: PickerVersion) =>
     milestones.find((m) => m.date.slice(0, 10) === v.show_date?.slice(0, 10)) || null;
-  const standalone = milestones.filter((m) => m.listIndex === null);
+  // By date, not listIndex, which is only right once the list has settled. A
+  // night Charlie picked is his row or, ruled out, no row: never a milestone
+  // row that turns into his and moves everything under it.
+  const standalone = milestones.filter((m) => {
+    const day = m.date.slice(0, 10);
+    return !charlie?.picked.has(day) && !versions.some((v) => v.show_date?.slice(0, 10) === day);
+  });
 
   return (
     <PageLayout>
@@ -1203,7 +1234,7 @@ const VersionPicker = () => {
         )}
 
         {/* ── Charlie, where the poll has nothing ───────────────────── */}
-        {!feature && charlie?.linerNotes && (
+        {!feature && versions.length > 0 && charlie?.linerNotes && (
           <section className="mb-6 p-4 rounded-sm border-l-[3px] border-[hsl(var(--dead-gold))] bg-[hsl(var(--dead-gold)/0.08)]">
             <p className="font-ticket text-[10px] uppercase tracking-[0.18em] text-dead-dark mb-1.5">
               Cosmic Charlie went digging
@@ -1305,7 +1336,7 @@ const VersionPicker = () => {
         )}
 
         {/* ── The versions ─────────────────────────────────────────── */}
-        {charlieLoading ? (
+        {charlieLoading && versions.length === 0 ? (
           <div className="border border-dashed border-border rounded-sm p-6 text-center">
             <Loader2 className="w-5 h-5 animate-spin mx-auto mb-2 text-primary" />
             <p className="font-ticket text-[11px] uppercase tracking-[0.16em] text-muted-foreground">
@@ -1428,7 +1459,14 @@ const VersionPicker = () => {
               );
             })}
 
-            {standalone
+            {/* Always last, so nights still coming in don't push anything
+                tappable down: this line, then the last time they played it. */}
+            {charlieLoading ? (
+              <p role="status" className="flex items-center justify-center gap-2 py-4 font-ticket text-[11px] uppercase tracking-[0.16em] text-card-foreground/75">
+                <Loader2 className="w-4 h-4 animate-spin text-primary" aria-hidden="true" />
+                Charlie's going through the crates
+              </p>
+            ) : standalone
               .filter((m) => m.kind === "ltp")
               .map((m) => <MilestoneRow key={m.kind} milestone={m} onPlay={playMilestone} />)}
           </div>
@@ -1445,10 +1483,10 @@ const VersionPicker = () => {
           <div className="mx-auto max-w-3xl flex items-center gap-2">
             <Button
               onClick={() => void saveAsGuide()}
-              disabled={saving}
+              disabled={saving || keepWhenReady}
               className="w-full min-h-[48px] bg-primary text-primary-foreground font-ticket text-[11px] uppercase tracking-[0.1em] gap-1.5"
             >
-              {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ListMusic className="w-3.5 h-3.5" />}
+              {saving || keepWhenReady ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ListMusic className="w-3.5 h-3.5" />}
               Keep as a listening guide
             </Button>
           </div>

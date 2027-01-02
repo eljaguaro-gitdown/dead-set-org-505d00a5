@@ -123,32 +123,95 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
+/** A check the test answers night by night. */
+const byHand = () => {
+  const waiting = new Map<string, (v: unknown) => void>();
+  check = (dates) => new Promise((res) => { for (const d of dates) waiting.set(d, res as (v: unknown) => void); });
+  return {
+    waiting,
+    say: (date: string, verdict: string) => act(async () => {
+      waiting.get(date)!({ data: { results: [{ date, verdict }] }, error: null });
+    }),
+  };
+};
+/** The nights listed, top to bottom, milestone rows included. */
+const rows = () => screen.queryAllByRole("article")
+  // The page sheet is an article too; the rows are the ones with none inside.
+  .filter((a) => !a.querySelector("article")).map((a) => a.textContent ?? "")
+  .flatMap((t) => t.match(/(Jan|Feb|Mar|Apr|May|June|July|Aug|Sept|Oct|Nov|Dec) \d+, \d{4}/)?.[0] ?? []);
+
 describe("Charlie's picks on the song page", () => {
   it("leaves out a night both records rule out, and shows the rest", async () => {
     check = answer({ "1979-10-27": "played", "1983-10-17": "not_played", "1980-05-08": "played" });
     render(<VersionPicker />);
     await waitFor(() => expect(row("Oct 27, 1979")).toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByText(CRATES)).toBeNull());
     expect(row("May 8, 1980")).toBeInTheDocument();
     expect(row("Oct 17, 1983")).toBeNull();
     // Not on the lifespan line either: that dot is a play button too.
     expect(screen.queryByRole("button", { name: "Play Oct 17, 1983" })).toBeNull();
-    expect(screen.queryByText(CRATES)).toBeNull();
   });
 
-  it("shows no pick until the check has answered", async () => {
-    let release!: () => void;
-    const gate = new Promise<void>((r) => { release = r; });
-    check = async (d) => { await gate; return answer({ "1983-10-17": "not_played" })(d); };
+  it("shows each night as its own check clears, added at the end", async () => {
+    const c = byHand();
     render(<VersionPicker />);
-    await waitFor(() => expect(asked).toHaveLength(1));
-    // The page view is counted without waiting for the check.
+    await waitFor(() => expect(c.waiting.size).toBe(3));
+    // The page view is counted without waiting for any check.
     await waitFor(() => expect(captureEvent).toHaveBeenCalledWith("version_picker_viewed", expect.anything()));
     expect(screen.getByText(CRATES)).toBeInTheDocument();
     expect(row("Oct 27, 1979")).toBeNull();
-    expect(row("Oct 17, 1983")).toBeNull();
-    await act(async () => release());
-    await waitFor(() => expect(row("Oct 27, 1979")).toBeInTheDocument());
-    expect(row("Oct 17, 1983")).toBeNull();
+
+    // The last of his picks clears first, and is on screen alone.
+    await c.say("1980-05-08", "played");
+    expect(row("May 8, 1980")).toBeInTheDocument();
+    expect(row("Oct 27, 1979")).toBeNull();
+    expect(screen.getByRole("status")).toHaveTextContent(CRATES);
+    // The lifespan line sits above the list, so it is there from the first
+    // night rather than opening on the second and pushing the rows down.
+    expect(screen.getByRole("button", { name: "Play May 8, 1980" })).toBeInTheDocument();
+    const before = rows();
+
+    await c.say("1983-10-17", "not_played");
+    expect(rows()).toEqual(before);
+    expect(screen.getByText(CRATES)).toBeInTheDocument();
+
+    await c.say("1979-10-27", "played");
+    await waitFor(() => expect(screen.queryByText(CRATES)).toBeNull());
+    // What was there is where it was; the new night, then the last-played
+    // row, come after it.
+    expect(rows().slice(0, before.length)).toEqual(before);
+    expect(rows().slice(before.length)).toEqual(["Oct 27, 1979", "Mar 24, 1986"]);
+  });
+
+  it("holds the last-played row until the nights are in, so it isn't pushed down", async () => {
+    const c = byHand();
+    render(<VersionPicker />);
+    await waitFor(() => expect(c.waiting.size).toBe(3));
+    await c.say("1979-10-27", "played");
+    expect(rows()).toEqual(["Aug 4, 1979", "Oct 27, 1979"]);
+  });
+
+  it.each(["played", "not_played"])("never shows a milestone row for a night Charlie picked (%s)", async (verdict) => {
+    picks = [...PICKS, { ...PICKS[0], showDate: "1979-08-04", venue: "Oakland" }];
+    const c = byHand();
+    render(<VersionPicker />);
+    await waitFor(() => expect(c.waiting.size).toBe(3));
+    await c.say("1979-10-27", "played");
+    expect(rows()).toEqual(["Oct 27, 1979"]);
+    await c.say("1979-08-04", verdict);
+    expect(rows()).toEqual(verdict === "played" ? ["Oct 27, 1979", "Aug 4, 1979"] : ["Oct 27, 1979"]);
+  });
+
+  it("asks once per night, three at a time", async () => {
+    picks = ["1979-10-27", "1979-10-27", "1983-10-17", "1980-05-08", "1981-05-02", "1982-08-07"]
+      .map((showDate) => ({ ...PICKS[0], showDate }));
+    const c = byHand();
+    render(<VersionPicker />);
+    await waitFor(() => expect(c.waiting.size).toBe(3));
+    await c.say("1983-10-17", "played");
+    expect(asked).toHaveLength(4);
+    await c.say("1980-05-08", "played");
+    expect(asked).toEqual([["1979-10-27"], ["1983-10-17"], ["1980-05-08"], ["1981-05-02"], ["1982-08-07"]]);
   });
 
   it.each([
@@ -160,82 +223,109 @@ describe("Charlie's picks on the song page", () => {
     check = c as typeof check;
     render(<VersionPicker />);
     await waitFor(() => expect(row("Oct 17, 1983")).toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByText(CRATES)).toBeNull());
     expect(row("Oct 27, 1979")).toBeInTheDocument();
     expect(row("May 8, 1980")).toBeInTheDocument();
-    expect(screen.queryByText(CRATES)).toBeNull();
   });
 
-  it("stops waiting on a check that never answers, and keeps every night", async () => {
+  it("stops waiting at the limit, shows what is left, and a late answer takes nothing away", async () => {
     vi.useFakeTimers();
-    check = () => new Promise(() => {});
+    const c = byHand();
+    picks = [...PICKS, { ...PICKS[0], showDate: "1981-05-02" }];
     render(<VersionPicker />);
     await act(async () => { await vi.advanceTimersByTimeAsync(PICK_CHECK_WAIT_MS - 100); });
-    expect(asked).toHaveLength(1);
     expect(row("Oct 17, 1983")).toBeNull();
     await act(async () => { await vi.advanceTimersByTimeAsync(200); });
-    expect(row("Oct 17, 1983")).toBeInTheDocument();
+    for (const d of ["Oct 27, 1979", "Oct 17, 1983", "May 8, 1980", "May 2, 1981"]) expect(row(d)).toBeInTheDocument();
     expect(screen.queryByText(CRATES)).toBeNull();
+    await c.say("1983-10-17", "not_played");
+    expect(row("Oct 17, 1983")).toBeInTheDocument();
+    // Time was up before the fourth night's turn, so it is never asked about.
+    expect(asked).toHaveLength(3);
   });
 
-  it("says it has nothing when no pick holds up, and drops the notes about them", async () => {
-    check = answer({ "1979-10-27": "not_played", "1983-10-17": "not_played", "1980-05-08": "not_played" });
+  it("says it has nothing only once every check is in, without the notes about them", async () => {
+    const c = byHand();
     render(<VersionPicker />);
+    await waitFor(() => expect(c.waiting.size).toBe(3));
+    await c.say("1979-10-27", "not_played");
+    await c.say("1983-10-17", "not_played");
+    expect(screen.queryByText("Nothing on this one yet")).toBeNull();
+    expect(screen.queryByText(/Notes on the Sailor/)).toBeNull();
+    expect(screen.getByText(CRATES)).toBeInTheDocument();
+    await c.say("1980-05-08", "not_played");
     expect(await screen.findByText("Nothing on this one yet")).toBeInTheDocument();
     expect(screen.queryByText(/Notes on the Sailor/)).toBeNull();
   });
 
-  it("doesn't carry one song's check over to the next song", async () => {
-    let release!: () => void;
-    const gate = new Promise<void>((r) => { release = r; });
-    check = async (d) => { await gate; return answer({})(d); };
+  it("drops late answers for the last song when the page moves to another", async () => {
+    picks = [...PICKS, { ...PICKS[0], showDate: "1981-05-02" }];
+    const c = byHand();
     const { rerender } = render(<VersionPicker />);
-    await waitFor(() => expect(asked).toHaveLength(1));
+    await waitFor(() => expect(c.waiting.size).toBe(3));
+    await c.say("1980-05-08", "played");
+    expect(screen.getByText(/Notes on the Sailor/)).toBeInTheDocument();
     slug = "althea";
     rerender(<VersionPicker />);
     await waitFor(() => expect(row("May 16, 1980")).toBeInTheDocument());
-    await act(async () => release());
+    const asks = asked.length;
+    await c.say("1979-10-27", "played");
     expect(row("May 16, 1980")).toBeInTheDocument();
     expect(row("Oct 27, 1979")).toBeNull();
     expect(screen.queryByText(/Notes on the Sailor/)).toBeNull();
-  });
-
-  it("takes the last song's notes down when the page moves to another song", async () => {
-    check = answer({});
-    const { rerender } = render(<VersionPicker />);
-    expect(await screen.findByText(/Notes on the Sailor/)).toBeInTheDocument();
-    slug = "althea";
-    rerender(<VersionPicker />);
-    await waitFor(() => expect(row("May 16, 1980")).toBeInTheDocument());
-    expect(screen.queryByText(/Notes on the Sailor/)).toBeNull();
+    expect(screen.queryByText(CRATES)).toBeNull();
+    expect(asked).toHaveLength(asks);
   });
 });
 
 describe("keeping them as a guide", () => {
   beforeEach(() => { mockUser = { id: "u1" }; });
-  const keep = async () => {
-    await waitFor(() => expect(row("Oct 27, 1979")).toBeInTheDocument());
-    fireEvent.click(screen.getByRole("button", { name: /keep as a listening guide/i }));
+  const tapKeep = () => fireEvent.click(screen.getByRole("button", { name: /keep as a listening guide/i }));
+  const saved = async () => {
     await waitFor(() => expect(inserted.setlist_slots).toHaveLength(1));
     return JSON.stringify(inserted.setlist_slots);
+  };
+  const settled = async () => {
+    await waitFor(() => expect(row("Oct 27, 1979")).toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByText(CRATES)).toBeNull());
   };
 
   it("doesn't ask again about nights already answered", async () => {
     check = answer({ "1979-10-27": "played", "1983-10-17": "not_played", "1980-05-08": "played" });
     render(<VersionPicker />);
-    const saved = await keep();
-    expect(asked).toHaveLength(1);
-    expect(saved).toContain("1979-10-27");
-    expect(saved).not.toContain("1983-10-17");
+    await settled();
+    tapKeep();
+    const guide = await saved();
+    expect(asked).toHaveLength(3);
+    expect(guide).toContain("1979-10-27");
+    expect(guide).not.toContain("1983-10-17");
+  });
+
+  it("tapped early, waits for the whole list and then saves it once", async () => {
+    const c = byHand();
+    render(<VersionPicker />);
+    await waitFor(() => expect(c.waiting.size).toBe(3));
+    await c.say("1980-05-08", "played");
+    tapKeep();
+    expect(screen.getByRole("button", { name: /keep as a listening guide/i })).toBeDisabled();
+    expect(inserted.setlists).toBeUndefined();
+    await c.say("1983-10-17", "not_played");
+    await c.say("1979-10-27", "played");
+    const guide = await saved();
+    expect(guide).toContain("1979-10-27");
+    expect(guide).toContain("1980-05-08");
+    expect(inserted.setlists).toHaveLength(1);
   });
 
   it("asks again about a night that got no answer, and leaves it out if it fails then", async () => {
     check = answer({ "1979-10-27": "played", "1980-05-08": "played" });
     render(<VersionPicker />);
-    await waitFor(() => expect(row("Oct 17, 1983")).toBeInTheDocument());
+    await settled();
     check = answer({ "1983-10-17": "not_played" });
-    const saved = await keep();
-    expect(asked[1]).toEqual(["1983-10-17"]);
-    expect(saved).not.toContain("1983-10-17");
+    tapKeep();
+    const guide = await saved();
+    expect(asked[3]).toEqual(["1983-10-17"]);
+    expect(guide).not.toContain("1983-10-17");
     expect(toastInfo).toHaveBeenCalledWith(expect.stringContaining("Left out 1983-10-17"));
   });
 
@@ -244,8 +334,10 @@ describe("keeping them as a guide", () => {
     picks = [...PICKS, { ...PICKS[0], showDate: "1979-08-04" }];
     check = answer({ "1979-08-04": "not_played", "1979-10-27": "played", "1983-10-17": "played", "1980-05-08": "played" });
     render(<VersionPicker />);
-    const saved = await keep();
-    expect(saved).toContain("1979-10-27");
-    expect(saved).not.toContain("1979-08-04");
+    await settled();
+    tapKeep();
+    const guide = await saved();
+    expect(guide).toContain("1979-10-27");
+    expect(guide).not.toContain("1979-08-04");
   });
 });
