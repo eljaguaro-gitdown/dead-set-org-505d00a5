@@ -43,6 +43,48 @@ export const checkNights = async (
   return verdicts;
 };
 
+/** How long the song page waits on the checks, all of them together. */
+export const PICK_CHECK_WAIT_MS = 10_000;
+/** The function reads three nights at a time, so this asks no more of the records at once. */
+const PICK_CHECK_PARALLEL = 3;
+
+/**
+ * Check nights one by one, so each can be shown as soon as it clears instead
+ * of after the slowest. `onVerdict` is called exactly once per distinct date.
+ * At the time limit every date still out is reported "unknown", so its pick
+ * stays; an answer that comes later is ignored, and dates not yet asked about
+ * never are. Nothing is reported, or asked, after `signal` aborts.
+ */
+export const checkNightsEach = async (
+  songTitle: string,
+  dates: string[],
+  onVerdict: (date: string, verdict: PickVerdict) => void,
+  { waitMs = PICK_CHECK_WAIT_MS, signal }: { waitMs?: number; signal?: AbortSignal } = {},
+): Promise<void> => {
+  const waiting = new Set(dates);
+  const queue = [...waiting];
+  const settle = (date: string, verdict: PickVerdict) => {
+    if (!signal?.aborted && waiting.delete(date)) onVerdict(date, verdict);
+  };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let timeUp = false;
+  const limit = new Promise<void>((resolve) => {
+    timer = setTimeout(() => { timeUp = true; resolve(); }, waitMs);
+  });
+  const lane = async () => {
+    while (queue.length > 0 && !timeUp && !signal?.aborted) {
+      const date = queue.shift()!;
+      settle(date, (await checkNights(songTitle, [date])).get(date) ?? "unknown");
+    }
+  };
+  try {
+    await Promise.race([Promise.all(Array.from({ length: PICK_CHECK_PARALLEL }, lane)), limit]);
+  } finally {
+    clearTimeout(timer);
+  }
+  for (const date of [...waiting]) settle(date, "unknown");
+};
+
 /**
  * Split picks into the ones that stay and the ones both records rule out.
  * Picks with no date, or with no verdict, stay.
