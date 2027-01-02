@@ -52,7 +52,7 @@ import {
   type MilestoneTape,
 } from "@/lib/firstLastPlayed";
 import { buildGuideSongs, reindexMilestones } from "@/lib/listeningGuide";
-import { checkNights, droppedPicksMessage, splitByVerdict } from "@/lib/checkNights";
+import { checkNights, checkNightsWithin, droppedPicksMessage, splitByVerdict, type PickVerdict } from "@/lib/checkNights";
 import TapeHunt from "@/components/TapeHunt";
 import { captureEvent } from "@/lib/posthog";
 import { findNight, prefetchNights } from "@/lib/tapeIndex";
@@ -156,7 +156,7 @@ const VersionPicker = () => {
   const [milestones, setMilestones] = useState<MilestoneEntry[]>([]);
   const [feature, setFeature] = useState<PickerFeature | null>(null);
   // Charlie's picks, for the songs nobody has ranked yet.
-  const [charlie, setCharlie] = useState<{ linerNotes: string } | null>(null);
+  const [charlie, setCharlie] = useState<{ linerNotes: string; verdicts: Map<string, PickVerdict> } | null>(null);
   const [charlieLoading, setCharlieLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   /** Which sign-in invite is open, if any. Null means nothing is in the way. */
@@ -282,6 +282,9 @@ const VersionPicker = () => {
     let cancelled = false;
     setLoading(true);
     setNotFound(false);
+    // The last song's picks, verdicts and spinner don't carry over to this one.
+    setCharlie(null);
+    setCharlieLoading(false);
     (async () => {
       const [{ data: songs }, { data: eras }] = await Promise.all([
         supabase.from("songs").select("id, title, times_played, first_played, last_played"),
@@ -315,6 +318,7 @@ const VersionPicker = () => {
       // dressed up as the vote.
       if (catalog.length === 0) {
         setCharlieLoading(true);
+        let checking = false;
         try {
           const { data: ex } = await supabase.functions.invoke("ai-deadhead", {
             body: { mode: "explore", songTitle: match.title, songId: match.id, eraIds: null },
@@ -324,9 +328,23 @@ const VersionPicker = () => {
             showDate: string; venue: string | null; city: string | null;
             eraName: string | null; archiveUrl: string | null; whyThisVersion: string;
           }[];
-          if (picked.length > 0) {
+          // Checked against the setlist records BEFORE they are shown. Until
+          // 2027-01 only a saved guide was checked, so a night the band never
+          // played the song sat here with a play button (Lost Sailor
+          // 1983-10-17, ticket 178). Only a night both records rule out is
+          // left off; a record that can't be reached rules out nothing.
+          //
+          // Not awaited: the Songbook issue and the page-view event below
+          // should not wait on it. The crates line stays up until it settles.
+          const showPicks = async () => {
+            const verdicts = await checkNightsWithin(match.title, picked.map((pv) => pv.showDate ?? ""));
+            if (cancelled) return;
+            const { kept } = splitByVerdict(picked, verdicts);
+            // Nothing held up: the page says it has nothing, and the notes,
+            // which were written about those nights, stay off it too.
+            if (kept.length === 0) return;
             setVersions(
-              picked.map((pv, i) => ({
+              kept.map((pv, i) => ({
                 id: `charlie-${i}-${pv.showDate}`,
                 show_date: pv.showDate,
                 venue: pv.venue,
@@ -340,12 +358,20 @@ const VersionPicker = () => {
                 archive_org_url: pv.archiveUrl,
               })),
             );
-            setCharlie({ linerNotes: ex?.linerNotes ?? "" });
+            setCharlie({ linerNotes: ex?.linerNotes ?? "", verdicts });
+          };
+          if (picked.length > 0) {
+            checking = true;
+            void showPicks()
+              .catch((e) => console.error("[VersionPicker] showing Charlie's picks failed", e))
+              .finally(() => {
+                if (!cancelled) setCharlieLoading(false);
+              });
           }
         } catch (e) {
           console.error("[VersionPicker] Charlie fallback failed", e);
         } finally {
-          if (!cancelled) setCharlieLoading(false);
+          if (!cancelled && !checking) setCharlieLoading(false);
         }
       }
 
@@ -751,7 +777,12 @@ const VersionPicker = () => {
       // setlist records before they are saved; a ranked list is curated and
       // was checked when it was written. See src/lib/checkNights.ts.
       if (charlie) {
-        const verdicts = await checkNights(song.title, picks.map((p) => p.showDate));
+        // Most were answered before the page showed them. Ask again only
+        // about the ones that got no answer then.
+        const unanswered = picks
+          .map((p) => p.showDate)
+          .filter((d) => (charlie.verdicts.get(d.slice(0, 10)) ?? "unknown") === "unknown");
+        const verdicts = new Map([...charlie.verdicts, ...(await checkNights(song.title, unanswered))]);
         const { kept, dropped } = splitByVerdict(picks, verdicts);
         if (dropped.length > 0) toast.info(droppedPicksMessage(song.title, dropped));
         picks = kept;

@@ -44,6 +44,34 @@ export const checkNights = async (
 };
 
 /**
+ * How long the song page holds Charlie's picks for the check. Measured on
+ * production 2027-01-02: 4.5-4.9s for six nights, 1.4s for one (the function
+ * reads three nights at a time). Its own timeouts are per request and serial,
+ * so a slow source could otherwise hold the page for over a minute.
+ */
+export const PICK_CHECK_WAIT_MS = 10_000;
+
+/**
+ * checkNights with a limit on the wait. Running out of time is the same answer
+ * as a source that is down: no verdicts, so every pick stays.
+ */
+export const checkNightsWithin = async (
+  songTitle: string,
+  dates: string[],
+  waitMs = PICK_CHECK_WAIT_MS,
+): Promise<Map<string, PickVerdict>> => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<Map<string, PickVerdict>>((resolve) => {
+    timer = setTimeout(() => resolve(new Map()), waitMs);
+  });
+  try {
+    return await Promise.race([checkNights(songTitle, dates), limit]);
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
+/**
  * Split picks into the ones that stay and the ones both records rule out.
  * Picks with no date, or with no verdict, stay.
  */
