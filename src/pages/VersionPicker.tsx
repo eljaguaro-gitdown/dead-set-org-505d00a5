@@ -157,6 +157,8 @@ const VersionPicker = () => {
   const [methodOpen, setMethodOpen] = useState(false);
   const [resolving, setResolving] = useState<string | null>(null);
   const [milestones, setMilestones] = useState<MilestoneEntry[]>([]);
+  /** The list `milestones` was placed against. */
+  const [milestonesFor, setMilestonesFor] = useState<PickerVersion[] | null>(null);
   const [feature, setFeature] = useState<PickerFeature | null>(null);
   // Charlie's picks, for the songs nobody has ranked yet.
   const [charlie, setCharlie] = useState<{ linerNotes: string; picked: Set<string>; verdicts: Map<string, PickVerdict> } | null>(null);
@@ -182,6 +184,12 @@ const VersionPicker = () => {
   const playerHeight = useGlobalPlayerHeight();
   /** The list once it has stopped growing, for lookups that read all of it. */
   const settledVersions = charlieLoading ? NOT_SETTLED : versions;
+  /**
+   * Whether a guide can be saved yet. The first and last nights are placed a
+   * moment after the list settles; saved before that, a guide carried the
+   * debut twice, or lost both rows.
+   */
+  const readyToKeep = !loading && !charlieLoading && milestonesFor === settledVersions;
 
   useEffect(() => {
     if (!user) { setProfileName(null); return; }
@@ -360,7 +368,8 @@ const VersionPicker = () => {
               if (verdict === "not_played") return;
               const cleared = picked.flatMap((pv, i) => dayOf(pv) !== day ? [] : [{
                 id: `charlie-${i}-${pv.showDate}`,
-                show_date: pv.showDate,
+                // The bare day: "1981-10-04," (seen live) would show as typed.
+                show_date: /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : pv.showDate,
                 venue: pv.venue,
                 city: pv.city,
                 era_id: null,
@@ -429,6 +438,7 @@ const VersionPicker = () => {
         }),
       );
       if (cancelled) return;
+      setMilestonesFor(settledVersions);
       setMilestones(
         buildMilestones(
           song,
@@ -779,7 +789,7 @@ const VersionPicker = () => {
       return;
     }
     // A guide is the whole list, not however much of it has cleared so far.
-    if (loading || charlieLoading) {
+    if (!readyToKeep) {
       setKeepWhenReady(true);
       return;
     }
@@ -891,12 +901,12 @@ const VersionPicker = () => {
   };
 
   useEffect(() => {
-    if (!keepWhenReady || !song || loading || charlieLoading) return;
+    if (!keepWhenReady || !song || !readyToKeep) return;
     setKeepWhenReady(false);
     void saveAsGuide();
     // saveAsGuide is this render's, so it sees the finished list.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [keepWhenReady, song, loading, charlieLoading]);
+  }, [keepWhenReady, song, readyToKeep]);
 
   /** Where /auth sends the reader back to, carrying what they were trying to do. */
   const authHref = (then: InviteIntent) =>

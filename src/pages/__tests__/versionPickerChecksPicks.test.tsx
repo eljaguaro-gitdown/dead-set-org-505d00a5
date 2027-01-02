@@ -12,6 +12,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 
 let slug = "lost-sailor";
 let mockUser: { id: string } | null = null;
+const NO_PARAMS = new URLSearchParams();
+let params = NO_PARAMS;
 const toastInfo = vi.fn();
 const findNight = vi.fn(async (..._a: unknown[]) => null);
 const captureEvent = vi.fn();
@@ -22,7 +24,7 @@ vi.mock("react-router-dom", async () => {
     ...actual,
     useParams: () => ({ slug }),
     useNavigate: () => vi.fn(),
-    useSearchParams: () => [new URLSearchParams(), vi.fn()],
+    useSearchParams: () => [params, () => { params = NO_PARAMS; }],
     Link: ({ children }: { children: React.ReactNode }) => <a>{children}</a>,
   };
 });
@@ -121,7 +123,9 @@ beforeEach(() => {
   for (const k of Object.keys(inserted)) delete inserted[k];
   toastInfo.mockReset();
   captureEvent.mockReset();
-  findNight.mockClear();
+  findNight.mockReset();
+  findNight.mockImplementation(async () => null);
+  params = NO_PARAMS;
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
@@ -217,6 +221,14 @@ describe("Charlie's picks on the song page", () => {
     await c.say("1979-10-27", "played");
     await c.say("1980-05-08", "played");
     expect(findNight).toHaveBeenCalledTimes(lookups);
+  });
+
+  it("shows a date that came with stray punctuation as a date", async () => {
+    picks = [{ ...PICKS[0], showDate: "1981-10-04," }];
+    check = answer({ "1981-10-04": "played" });
+    render(<VersionPicker />);
+    await waitFor(() => expect(row("Oct 4, 1981")).toBeInTheDocument());
+    expect(asked).toEqual([["1981-10-04"]]);
   });
 
   it("asks once per night, three at a time", async () => {
@@ -334,6 +346,53 @@ describe("keeping them as a guide", () => {
     expect(guide).toContain("1980-05-08");
     expect(inserted.setlists).toHaveLength(1);
     await waitFor(() => expect(screen.getByRole("button", { name: /keep as a listening guide/i })).toBeEnabled());
+  });
+
+  const notes = () => (inserted.setlist_slots[0] as Array<{ notes: string }>).map((n) => n.notes);
+
+  it("tapped early, saves a debut Charlie picked once, as the first time played", async () => {
+    picks = [...PICKS, { ...PICKS[0], showDate: "1979-08-04" }];
+    const c = byHand();
+    render(<VersionPicker />);
+    await waitFor(() => expect(c.waiting.size).toBe(3));
+    await c.say("1980-05-08", "played");
+    tapKeep();
+    await c.say("1983-10-17", "not_played");
+    await c.say("1979-10-27", "played");
+    await c.say("1979-08-04", "played");
+    await saved();
+    const debut = notes().filter((n) => n.includes("1979-08-04"));
+    expect(debut).toHaveLength(1);
+    expect(debut[0]).toMatch(/first time played/i);
+    // Two other picks, the debut, and the last night.
+    expect(notes()).toHaveLength(4);
+  });
+
+  it("waits for the first and last nights when their lookup is still out", async () => {
+    const release: Array<() => void> = [];
+    findNight.mockImplementation(() => new Promise((res) => { release.push(() => res(null)); }));
+    check = answer({ "1979-10-27": "played", "1983-10-17": "not_played", "1980-05-08": "played" });
+    render(<VersionPicker />);
+    await settled();
+    tapKeep();
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    expect(inserted.setlists).toBeUndefined();
+    await act(async () => release.forEach((r) => r()));
+    await saved();
+    expect(notes().some((n) => n.includes("1979-08-04"))).toBe(true);
+    expect(notes().some((n) => n.includes("1986-03-24"))).toBe(true);
+    expect(notes()).toHaveLength(4);
+  });
+
+  it("coming back from sign-in to save, saves the finished list", async () => {
+    params = new URLSearchParams("then=save");
+    picks = [...PICKS, { ...PICKS[0], showDate: "1979-08-04" }];
+    check = answer({ "1979-08-04": "played", "1979-10-27": "played", "1983-10-17": "not_played", "1980-05-08": "played" });
+    render(<VersionPicker />);
+    await saved();
+    expect(notes().filter((n) => n.includes("1979-08-04"))).toHaveLength(1);
+    expect(notes()).toHaveLength(4);
+    expect(inserted.setlists).toHaveLength(1);
   });
 
   it("asks again about a night that got no answer, and leaves it out if it fails then", async () => {
