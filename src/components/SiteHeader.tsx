@@ -333,11 +333,12 @@ const SiteHeader = ({ children, large = false }: SiteHeaderProps) => {
                       </button>
                     </SheetClose>
                   )}
-                  <SheetClose asChild>
-                    <div className="min-h-[44px] flex items-center">
-                      <ShareAppButton variant="full" className="w-full justify-start" />
-                    </div>
-                  </SheetClose>
+                  {/* Not a SheetClose: without a native share sheet (desktop
+                      Firefox) this opens its own list of ways to share, and
+                      closing the menu on the same tap took the list with it. */}
+                  <div className="min-h-[44px] flex items-center">
+                    <ShareAppButton variant="full" className="w-full justify-start" />
+                  </div>
                   {user && (
                     <>
                       <div className="h-px bg-border/40 my-2" />
