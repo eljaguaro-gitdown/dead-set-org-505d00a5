@@ -289,7 +289,9 @@ const SiteHeader = ({ children, large = false }: SiteHeaderProps) => {
               </SheetTrigger>
               <SheetContent side="right" className="w-[280px] bg-background border-border p-0">
               <SheetTitle className="sr-only">Navigation Menu</SheetTitle>
-                <nav className="flex flex-col gap-1 p-5 pt-14">
+                {/* Scrolls, or a phone on its side cannot reach Delete Account
+                    and Sign Out at the foot of it. */}
+                <nav className="flex h-full flex-col gap-1 overflow-y-auto overscroll-contain p-5 pt-14">
                   {nowPlaying && <div className="mb-2">{nowPlaying}</div>}
                   <SheetClose asChild>{songbookLink(true)}</SheetClose>
                   {React.Children.map(children, (child) =>
