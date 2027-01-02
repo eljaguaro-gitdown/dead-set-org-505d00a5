@@ -478,6 +478,9 @@ const VersionPicker = () => {
     ? (ftp?.venue ?? versions.find((v) => v.show_date?.slice(0, 10) === song?.first_played?.slice(0, 10))?.venue ?? null)
     : (topVersion?.venue ?? null);
   const heroCity = heroIsDebut ? (ftp?.city ?? null) : (topVersion?.city ?? null);
+  /** Charlie picked the debut, so its venue comes with that row. Its line is
+      kept open until then: opening it late pushed the whole list down. */
+  const heroVenueComing = heroIsDebut && !!charlie?.picked.has(song!.first_played!.slice(0, 10));
   const [heroResolving, setHeroResolving] = useState(false);
   const [cueingAll, setCueingAll] = useState(false);
 
@@ -1123,9 +1126,10 @@ const VersionPicker = () => {
                 <p className="font-hand text-2xl leading-none text-[hsl(var(--dead-blue))]">
                   {fmtDate(heroDate)}
                 </p>
-                {(heroVenue || heroCity) && (
+                {(heroVenue || heroCity || heroVenueComing) && (
                   <p className="font-ticket text-[11px] text-muted-foreground mt-0.5 truncate">
                     {heroVenue}{heroVenue && heroCity ? " · " : ""}{heroCity}
+                    {!heroVenue && !heroCity && "\u00a0"}
                   </p>
                 )}
               </div>

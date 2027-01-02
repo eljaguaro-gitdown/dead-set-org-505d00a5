@@ -200,7 +200,12 @@ describe("Charlie's picks on the song page", () => {
     await waitFor(() => expect(c.waiting.size).toBe(3));
     await c.say("1979-10-27", "played");
     expect(rows()).toEqual(["Oct 27, 1979"]);
+    // The big button's venue line is open already, empty: the venue arrives
+    // with the row, and must not open a line above the list when it does.
+    const venueLine = () => screen.getByRole("button", { name: "Play Lost Sailor, Aug 4, 1979" }).nextElementSibling!.children[2];
+    expect(venueLine()).toBeDefined();
     await c.say("1979-08-04", verdict);
+    expect(venueLine()).toBeDefined();
     expect(rows()).toEqual(verdict === "played" ? ["Oct 27, 1979", "Aug 4, 1979"] : ["Oct 27, 1979"]);
   });
 
