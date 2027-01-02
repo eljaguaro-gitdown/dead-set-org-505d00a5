@@ -7,6 +7,7 @@ type DbClient = SupabaseClient<any, "public", any>;
 import { DISPATCH_002_HTML_B64 } from "./dispatch_002.ts";
 import { DISPATCH_003_HTML } from "./dispatch_003.ts";
 import { DISPATCH_004_HTML } from "./dispatch_004.ts";
+import { deliver, type DeliverResult, type Outcome, type Recipient } from "./deliver.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -21,7 +22,6 @@ const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const FROM = "Dead Set <noreply@notify.dead-set.org>";
 const REPLY_TO = "grateful_jaguaro@dead-set.org";
 const SENDER_DOMAIN = "notify.dead-set.org";
-const SITE_ORIGIN = "https://dead-set.org";
 
 // Decode base64 HTML payload (Latin-1 safe).
 function decodeB64(b64: string): string {
@@ -39,52 +39,6 @@ const DISPATCH_HTML: Record<string, string> = {
   "dispatches/004.html": DISPATCH_004_HTML,
   "004": DISPATCH_004_HTML,
 };
-
-// Append UTM params to every absolute URL inside the HTML body, and
-// substitute the unsubscribe placeholder.
-function personalize(opts: {
-  html: string;
-  dispatchId: string;
-  displayName: string | null;
-  unsubscribeToken: string;
-}): string {
-  const { html, dispatchId, displayName, unsubscribeToken } = opts;
-  const utm = `utm_source=dispatch&utm_medium=email&utm_campaign=dispatch_${dispatchId}`;
-
-  // 1. Salutation personalization. Source HTML is hard-coded "Hey Now —".
-  //    If we have a display name, swap it; else leave as-is.
-  let out = html;
-  if (displayName && displayName.trim().length > 0) {
-    const safeName = displayName.replace(/[<>&]/g, "");
-    out = out.replace(/Hey Now —/g, `Hey ${safeName} —`);
-  }
-  // Also support an explicit {{display_name}} token for future dispatches.
-  out = out.replaceAll(
-    "{{display_name}}",
-    displayName?.trim() ? displayName : "Now",
-  );
-
-  // 2. Unsubscribe link — replace href="#" and any {{unsubscribe_token}} usage.
-  const unsubUrl = `${SITE_ORIGIN}/unsubscribe?token=${unsubscribeToken}&kind=dispatch`;
-  out = out.replaceAll("{{unsubscribe_token}}", unsubscribeToken);
-  out = out.replace(/href="#"/g, `href="${unsubUrl}"`);
-
-  // 3. Append UTM params to every http(s) link except mailto / unsubscribe.
-  out = out.replace(/href="(https?:\/\/[^"]+)"/g, (_m, url: string) => {
-    if (url.includes("/unsubscribe")) return `href="${url}"`;
-    const sep = url.includes("?") ? "&" : "?";
-    return `href="${url}${sep}${utm}"`;
-  });
-
-  return out;
-}
-
-interface Recipient {
-  user_id: string;
-  email: string;
-  display_name: string | null;
-  dispatch_unsubscribe_token: string;
-}
 
 function parseJwtClaims(token: string): Record<string, unknown> | null {
   const parts = token.split(".");
@@ -146,8 +100,8 @@ async function enqueueDispatchEmail(args: {
   to: string;
   subject: string;
   html: string;
-  dispatchId: string;
-}): Promise<{ id?: string; error?: string }> {
+  label: string;
+}): Promise<Outcome> {
   const messageId = crypto.randomUUID();
   const { token: unsubscribeToken, error: tokenError } =
     await getTransactionalUnsubscribeToken(args.supabase, args.to);
@@ -155,7 +109,7 @@ async function enqueueDispatchEmail(args: {
 
   const { error: logError } = await args.supabase.from("email_send_log").insert({
     message_id: messageId,
-    template_name: `dispatch-${args.dispatchId}`,
+    template_name: args.label,
     recipient_email: args.to,
     status: "pending",
   });
@@ -173,15 +127,45 @@ async function enqueueDispatchEmail(args: {
       html: args.html,
       text: "Dead-Set.Org Editorial Dispatch",
       purpose: "transactional",
-      label: `dispatch-${args.dispatchId}`,
-      idempotency_key: `dispatch-${args.dispatchId}-${args.to}-${messageId}`,
+      label: args.label,
+      idempotency_key: `${args.label}-${args.to}-${messageId}`,
       unsubscribe_token: unsubscribeToken,
       queued_at: new Date().toISOString(),
     },
   });
-  if (enqueueError) return { error: `Queue failed: ${enqueueError.message}` };
+  if (enqueueError) {
+    const error = `Queue failed: ${enqueueError.message}`;
+    // No database error code means the request itself failed (a timeout, say),
+    // and the email may be in the queue. Leave it logged as pending.
+    if (!enqueueError.code) return { error, unsure: true };
+    // Nothing was queued, so the log must not go on saying "pending": that is
+    // what alreadySent() reads, and it would skip this person on a retry.
+    await args.supabase
+      .from("email_send_log")
+      .update({ status: "failed", error_message: enqueueError.message })
+      .eq("message_id", messageId);
+    return { error };
+  }
 
   return { id: messageId };
+}
+
+/** Everyone this dispatch has been queued for or sent to, from the send log. */
+async function alreadySent(supabase: DbClient, label: string): Promise<Set<string>> {
+  const PAGE = 1000;
+  const had = new Set<string>();
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await supabase
+      .from("email_send_log")
+      .select("recipient_email")
+      .eq("template_name", label)
+      .in("status", ["pending", "sent"])
+      .order("id")
+      .range(from, from + PAGE - 1);
+    if (error) throw new Error(`Could not read the send log: ${error.message}`);
+    for (const row of data ?? []) had.add(String(row.recipient_email).trim().toLowerCase());
+    if ((data ?? []).length < PAGE) return had;
+  }
 }
 
 Deno.serve(async (req) => {
@@ -322,53 +306,63 @@ Deno.serve(async (req) => {
     recipients = (data ?? []) as Recipient[];
   }
 
-  let sent = 0;
-  let failed = 0;
-  const results: Array<{ email: string; status: string; id?: string }> = [];
+  // A test is logged under its own name, so that testing a dispatch on yourself
+  // does not count as having received the real one.
+  const loggedId = testMode ? `${dispatchId}-test` : dispatchId;
+  const label = `dispatch-${loggedId}`;
 
-  for (const r of recipients) {
-    const html = personalize({
+  let results: DeliverResult[];
+  try {
+    results = await deliver({
       html: baseHtml,
       dispatchId,
-      displayName: r.display_name,
-      unsubscribeToken: r.dispatch_unsubscribe_token,
+      recipients,
+      testMode,
+      deps: {
+        alreadySent: () => alreadySent(supabase, label),
+        claim: async (key, email) => {
+          const { data, error } = await supabase.rpc("claim_email_idempotency", {
+            _key: key,
+            _template_name: label,
+            _recipient_email: email,
+          });
+          if (error) throw new Error(`Claim failed: ${error.message}`);
+          return data === true;
+        },
+        release: async (key) => {
+          const { error } = await supabase
+            .from("email_idempotency")
+            .delete()
+            .eq("idempotency_key", key);
+          if (error) console.error("Could not release a dispatch claim", { key, error });
+        },
+        enqueue: (r, html) =>
+          enqueueDispatchEmail({ supabase, to: r.email, subject, html, label }),
+        record: async (r, { id, error }) => {
+          const { error: recordError } = await supabase.from("dispatch_sends").insert({
+            dispatch_id: loggedId,
+            user_id: r.user_id,
+            email: r.email,
+            resend_message_id: id ?? null,
+            status: error ? "failed" : "queued",
+            error_message: error ?? null,
+          });
+          if (recordError) console.error("Could not record a dispatch send", recordError);
+        },
+        // Keep enqueue bursts gentle so the dispatcher can drain smoothly.
+        pause: () => new Promise((done) => setTimeout(done, 200)),
+      },
     });
-
-    const { id, error } = await enqueueDispatchEmail({
-      supabase,
-      to: r.email,
-      subject,
-      html,
-      dispatchId,
+  } catch (e) {
+    // deliver() throws only before the first email is queued.
+    const reason = e instanceof Error ? e.message : String(e);
+    return new Response(JSON.stringify({ error: `Nothing was sent. ${reason}` }), {
+      status: 422,
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
-
-    if (error) {
-      failed++;
-      results.push({ email: r.email, status: "failed" });
-      await supabase.from("dispatch_sends").insert({
-        dispatch_id: dispatchId,
-        user_id: r.user_id,
-        email: r.email,
-        status: "failed",
-        error_message: error,
-      });
-    } else {
-      sent++;
-      results.push({ email: r.email, status: "sent", id });
-      await supabase.from("dispatch_sends").insert({
-        dispatch_id: dispatchId,
-        user_id: r.user_id,
-        email: r.email,
-        resend_message_id: id ?? null,
-        status: "queued",
-      });
-    }
-
-    // Keep enqueue bursts gentle so the dispatcher can drain smoothly.
-    if (recipients.length > 1) {
-      await new Promise((r) => setTimeout(r, 200));
-    }
   }
+  const count = (status: DeliverResult["status"]) =>
+    results.filter((r) => r.status === status).length;
 
   return new Response(
     JSON.stringify({
@@ -376,8 +370,9 @@ Deno.serve(async (req) => {
       dispatch_id: dispatchId,
       test_mode: testMode,
       recipient_count: recipients.length,
-      sent_count: sent,
-      failed_count: failed,
+      sent_count: count("sent"),
+      failed_count: count("failed"),
+      skipped_count: count("skipped"),
       results,
     }),
     {

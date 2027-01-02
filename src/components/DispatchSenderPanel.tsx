@@ -43,6 +43,18 @@ const DISPATCHES: DispatchEntry[] = [
   },
 ];
 
+/** The function's own reason. supabase-js only says "non-2xx status code". */
+async function reasonFrom(e: unknown): Promise<string> {
+  const err = e as { message?: string; context?: Response } | null;
+  try {
+    const body = await err?.context?.json();
+    if (body?.error) return String(body.error);
+  } catch {
+    /* no readable body: use the generic message */
+  }
+  return err?.message ?? String(e);
+}
+
 const TERMINAL = new Set<DeliveryStatus>(["sent", "failed", "dlq", "suppressed", "bounced", "complained"]);
 
 async function pollDelivery(messageIds: string[], timeoutMs = 45000): Promise<Record<string, { status: DeliveryStatus; error?: string }>> {
@@ -144,7 +156,7 @@ export default function DispatchSenderPanel() {
           error: r?.status === "failed" ? "Enqueue failed" : undefined,
         });
       } catch (e: any) {
-        enqueued.push({ email, status: "failed", error: e?.message ?? String(e) });
+        enqueued.push({ email, status: "failed", error: await reasonFrom(e) });
       }
     }
     setResults([...enqueued]);
@@ -182,10 +194,10 @@ export default function DispatchSenderPanel() {
       });
       if (error) throw error;
       toast.success("Dispatch enqueued", {
-        description: `${data?.sent_count ?? 0} queued · ${data?.failed_count ?? 0} failed (of ${data?.recipient_count ?? 0})`,
+        description: `${data?.sent_count ?? 0} queued · ${data?.skipped_count ?? 0} already had it · ${data?.failed_count ?? 0} failed (of ${data?.recipient_count ?? 0})`,
       });
     } catch (e: any) {
-      toast.error("Dispatch failed", { description: e?.message ?? String(e) });
+      toast.error("Dispatch failed", { description: await reasonFrom(e) });
     } finally {
       setBusy(null);
     }
