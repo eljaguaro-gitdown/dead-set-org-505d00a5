@@ -818,11 +818,6 @@ const MySetlists = () => {
                             ▶ {s.play_count} plays
                           </span>
                         )}
-                        {s.upvote_count > 0 && (
-                          <span className="text-[10px] font-body text-accent-foreground">
-                            ⚡ {s.upvote_count}
-                          </span>
-                        )}
                       </div>
                     </div>
                     <button

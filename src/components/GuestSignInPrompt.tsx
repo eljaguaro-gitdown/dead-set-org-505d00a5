@@ -1,5 +1,5 @@
 import { motion, AnimatePresence } from "framer-motion";
-import { Save, FileImage, Share2, ThumbsUp, X } from "lucide-react";
+import { Save, FileImage, Share2, Heart, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 interface GuestSignInPromptProps {
@@ -12,7 +12,7 @@ const perks = [
   { icon: Save, label: "Save your setlist so you never lose it" },
   { icon: FileImage, label: "Turn your setlist into a shareable show poster" },
   { icon: Share2, label: "Share with friends & the community" },
-  { icon: ThumbsUp, label: "Upvote and discover other setlists" },
+  { icon: Heart, label: "Save other heads' setlists and find them again" },
 ];
 
 const GuestSignInPrompt = ({ open, onSignIn, onDismiss }: GuestSignInPromptProps) => (

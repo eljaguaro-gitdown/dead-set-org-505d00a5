@@ -4,6 +4,7 @@ import { Menu, Shield, MessageCircle, LogOut, User, UserX, Download, ListMusic, 
 import { motion } from "framer-motion";
 import CharlieMark from "@/components/CharlieMark";
 import ShareAppButton from "@/components/ShareAppButton";
+import SignInButton from "@/components/SignInButton";
 import AnnouncementsBell from "@/components/AnnouncementsBell";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useAuth } from "@/hooks/useAuth";
@@ -35,6 +36,7 @@ const SiteHeader = ({ children, large = false }: SiteHeaderProps) => {
   const { unreadCount } = useUnreadMessages(user);
   const { shouldShowReturn } = useHomeBase();
   const onBuilder = location.pathname.startsWith("/builder");
+  const onHome = location.pathname === "/";
   const cosmicCharlieCta = !onBuilder ? (
     <button
       onClick={() => navigate("/builder?wizard=true")}
@@ -42,8 +44,8 @@ const SiteHeader = ({ children, large = false }: SiteHeaderProps) => {
       title="Build a setlist with Cosmic Charlie"
     >
       <Sparkles className="w-3.5 h-3.5" />
-      <span className="hidden sm:inline">Build with Cosmic Charlie</span>
-      <span className="sm:hidden">Build</span>
+      <span className="hidden lg:inline">Build with Cosmic Charlie</span>
+      <span className="lg:hidden">Build</span>
     </button>
   ) : null;
   useEffect(() => {
@@ -154,7 +156,7 @@ const SiteHeader = ({ children, large = false }: SiteHeaderProps) => {
       aria-label="Back to My Setlists"
     >
       <ListMusic className="w-3.5 h-3.5" />
-      <span className="text-[10px] sm:text-xs font-mono tracking-wider uppercase hidden sm:inline">My Setlists</span>
+      <span className="text-[10px] sm:text-xs font-mono tracking-wider uppercase hidden lg:inline">My Setlists</span>
     </button>
   ) : null;
 
@@ -190,16 +192,28 @@ const SiteHeader = ({ children, large = false }: SiteHeaderProps) => {
     localStorage.setItem("dead_set_visited", "1");
   }, []);
 
+  // The full row needs about 1050px for a guest and 1420px for an admin. Until it
+  // fits, tablets and sideways phones keep the short row and the menu.
+  const fullRow = user ? "hidden min-[1440px]:flex" : "hidden min-[1100px]:flex";
+  const shortRow = user ? "flex min-[1440px]:hidden" : "flex min-[1100px]:hidden";
+
   return (
     <header className="border-b border-border/50 px-6 sm:px-12 py-4 sm:py-5 flex items-center justify-between">
       <button
         onClick={() => navigate("/")}
-        className="flex items-center gap-3 sm:gap-4 group"
+        className="flex max-sm:shrink-0 items-center gap-3 sm:gap-4 group"
       >
         <CharlieMark size={large ? (isMobile ? 36 : 48) : (isMobile ? 28 : 40)} />
         <span
           className={`font-display text-foreground tracking-tight transition-colors group-hover:text-primary ${
             large ? "text-xl sm:text-2xl md:text-3xl" : "text-lg sm:text-xl md:text-2xl"
+          } ${
+            // One line beside Sign in on the narrowest phones (320px).
+            user ? "max-[369px]:sr-only sm:max-[1439px]:whitespace-nowrap" : "whitespace-nowrap max-[359px]:text-base"
+          } ${
+            // Away from home the phone row also holds Build, and the name
+            // would run under it. The mark still goes home, and is still named.
+            !onHome ? "max-sm:sr-only" : ""
           }`}
         >
           Dead-Set.Org
@@ -208,7 +222,7 @@ const SiteHeader = ({ children, large = false }: SiteHeaderProps) => {
       {(
         <>
           {/* Desktop nav */}
-          <div className="hidden sm:flex items-center gap-4 sm:gap-6">
+          <div className={`${fullRow} items-center gap-4 sm:gap-6`}>
             {nowPlaying}
             {!nowPlaying && returnToSetlistsPill}
             {songbookLink()}
@@ -219,6 +233,9 @@ const SiteHeader = ({ children, large = false }: SiteHeaderProps) => {
             {profileLink}
             {adminLink}
             {children}
+            {!user && (
+              <SignInButton className="font-mono text-xs tracking-wider text-foreground border border-foreground/50 rounded-md px-3 min-h-[44px] hover:bg-foreground/10 transition-colors uppercase whitespace-nowrap" />
+            )}
             {user && (
               <button
                 onClick={async () => { await signOut(); navigate("/"); }}
@@ -233,10 +250,15 @@ const SiteHeader = ({ children, large = false }: SiteHeaderProps) => {
           {/* Mobile: persistent top-level actions + hamburger. The Songbook
               lives in the menu here: as a pill it pushed the hamburger, the
               only route to Delete Account, off a 375–390px screen. */}
-          <div className="sm:hidden flex items-center gap-2">
-            {!nowPlaying && returnToSetlistsPill}
-            {cosmicCharlieCta}
-            {/* Persistent mobile: Announcements + Messages for logged-in, Sign In for repeat guests */}
+          <div className={`${shortRow} items-center gap-2`}>
+            {/* No room for this and Build at 320px; the browser's Back does the same. */}
+            {!nowPlaying && returnToSetlistsPill && (
+              <div className={onHome ? "" : "max-[359px]:hidden"}>{returnToSetlistsPill}</div>
+            )}
+            {/* On the home page building has its own button under the search,
+                so the top row belongs to Sign in and the menu. */}
+            {!onHome && cosmicCharlieCta}
+            {/* Always in reach: announcements and messages when signed in, Sign in when not */}
             {user ? (
               <>
                 <AnnouncementsBell variant="mobile" />
@@ -257,12 +279,7 @@ const SiteHeader = ({ children, large = false }: SiteHeaderProps) => {
                 </button>
               </>
             ) : (
-              <button
-                onClick={() => navigate("/auth")}
-                className="font-mono text-[10px] tracking-[0.15em] text-dead-gold border border-primary/40 rounded-md px-3 py-2.5 min-h-[44px] hover:bg-primary/10 transition-colors uppercase"
-              >
-                Sign In
-              </button>
+              <SignInButton className="font-body text-sm font-semibold text-foreground border border-foreground/60 rounded-md px-3.5 min-h-[44px] hover:bg-foreground/10 transition-colors whitespace-nowrap" />
             )}
             <Sheet>
               <SheetTrigger asChild>

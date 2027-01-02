@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { Play, Pause } from "lucide-react";
 import { useAudioPlayer, type PlayableSlot } from "@/contexts/AudioPlayerContext";
 import { SYNTHETIC_VERSION_DEFAULTS } from "@/lib/syntheticVersion";
+import { beginTap } from "@/lib/player/tapTelemetry";
 
 interface FeaturedTrack {
   title: string;
@@ -112,6 +113,7 @@ const AmbientPlayer = () => {
       segueToNext: false,
     };
 
+    beginTap("other", { control: "ambient", title: slot.song.title, showDate: ambientTrack.date, hasPrecomputed: false });
     playSingle(slot);
   };
 

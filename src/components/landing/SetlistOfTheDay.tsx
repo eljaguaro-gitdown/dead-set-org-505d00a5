@@ -13,7 +13,6 @@ interface Spotlight {
   songCount: number;
   yearsLabel: string | null;
   eraName: string | null;
-  upvoteCount: number;
   playCount: number;
 }
 
@@ -34,7 +33,7 @@ const SetlistOfTheDay = () => {
 
       const { data: sl } = await supabase
         .from("setlists")
-        .select("id, title, creator_id, era_id, upvote_count, play_count, setlist_slots(notes)")
+        .select("id, title, creator_id, era_id, play_count, setlist_slots(notes)")
         .eq("id", setlistId)
         .maybeSingle();
       if (!sl || cancelled) {
@@ -72,7 +71,6 @@ const SetlistOfTheDay = () => {
         songCount: slotRows?.length ?? 0,
         yearsLabel,
         eraName: (eraRes.data as { name: string } | null)?.name ?? null,
-        upvoteCount: sl.upvote_count ?? 0,
         playCount: sl.play_count ?? 0,
       });
       setLoading(false);
@@ -158,11 +156,6 @@ const SetlistOfTheDay = () => {
                   <Music className="w-3 h-3" />
                   {spotlight.songCount} songs
                 </span>
-                {spotlight.upvoteCount > 0 && (
-                  <span className="font-mono text-sm text-accent-foreground tabular-nums">
-                    ⚡ {spotlight.upvoteCount}
-                  </span>
-                )}
                 {spotlight.playCount > 0 && (
                   <span className="font-mono text-sm text-muted-foreground tabular-nums">
                     ▶ {spotlight.playCount}

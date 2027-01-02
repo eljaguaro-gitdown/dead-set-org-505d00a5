@@ -1,5 +1,5 @@
 /**
- * What sits under the song picker on the home page.
+ * What sits at the top of the home page.
  *
  * This week's Songbook song when the shelf answers, the daily community
  * spotlight when it does not, and a card-sized placeholder in between. No
@@ -22,7 +22,7 @@ vi.mock("@/components/landing/SongbookSpotlightCard", () => ({
   default: ({ spotlight }: { spotlight: SongbookSpotlight }) => <p>card: {spotlight.title}</p>,
   SongbookSpotlightSkeleton: () => <p>card placeholder</p>,
 }));
-vi.mock("@/components/landing/StartWithASong", () => ({ default: () => null }));
+vi.mock("@/components/landing/StartWithASong", () => ({ default: () => <p>song search</p> }));
 vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ user: null }) }));
 vi.mock("@/lib/trackCtaClick", () => ({ trackCtaClick: vi.fn() }));
 vi.mock("@/contexts/AudioPlayerContext", () => ({
@@ -79,5 +79,16 @@ describe("HeroSection — the Songbook slot", () => {
     expect(await screen.findByRole("group", { name: /Today's Spotlight/ })).toBeInTheDocument();
     await waitFor(() => expect(mocks.rpc).toHaveBeenCalledWith("get_hero_spotlight"));
     expect(screen.queryByText(/^card/)).toBeNull();
+  });
+
+  it("puts the tape before the song search, whichever card it is", async () => {
+    for (const [weekly, top] of [[async () => SPOT, /^card: /], [async () => null, /today's featured setlist/]] as const) {
+      mocks.weekly = weekly;
+      const { unmount } = renderHero();
+      const card = await screen.findByText(top);
+      const search = screen.getByText("song search");
+      expect(card.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      unmount();
+    }
   });
 });

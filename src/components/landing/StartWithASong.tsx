@@ -6,16 +6,11 @@ import { songSlug } from "@/lib/songSlug";
 import { captureEvent } from "@/lib/posthog";
 
 /**
- * PROTOTYPE — the front door.
+ * Find a song, and go to its versions at /versions/:slug.
  *
- * Today the version picker sits five taps behind "Build your Setlist", inside
- * a dialog, behind a mode chooser. This puts the first move of the product —
- * name a song — in the first viewport, and sends it to /versions/:slug.
- *
- * The two songs offered by name are the only two with a researched version
- * list behind them. Offering them is not decoration: a visitor who picks one
- * sees the product working, and a visitor who searches anything else sees the
- * honest empty state, which is the thing we actually need to look at.
+ * It was the front door from 2026-10-04. Since release 1 it is the second
+ * move on the home page, under this week's tape
+ * (docs/releases/2027-01-02-play-first-home.md).
  */
 
 interface SongRow {
@@ -33,9 +28,12 @@ interface Props {
    * headline, for anywhere further down the page.
    */
   variant?: "hero" | "section";
+  /** The hero's "Build your setlist" button. */
+  buildHref?: string;
+  onBuild?: (e: React.MouseEvent<HTMLAnchorElement>) => void;
 }
 
-const StartWithASong = ({ variant = "section" }: Props) => {
+const StartWithASong = ({ variant = "section", buildHref = "/builder?wizard=true", onBuild }: Props) => {
   const navigate = useNavigate();
   const [songs, setSongs] = useState<SongRow[]>([]);
   const [q, setQ] = useState("");
@@ -76,15 +74,7 @@ const StartWithASong = ({ variant = "section" }: Props) => {
   if (hero) {
     return (
       <section className="ds-hero__pick" aria-labelledby="ds-pick-title">
-        <span className="ds-hero__pick-burst" aria-hidden="true">New</span>
-        <p className="ds-hero__pick-eyebrow">Start with a song</p>
-        <h2 id="ds-pick-title" className="ds-hero__pick-title">
-          Pick a song you love.
-        </h2>
-        <p className="ds-hero__pick-sub">
-          Then meet the versions you've never heard — the first time they played it,
-          the last time, and every night worth knowing in between.
-        </p>
+        <h2 id="ds-pick-title" className="ds-hero__pick-title">Or find a song you love</h2>
 
         <div ref={boxRef} style={{ position: "relative" }}>
           <label className="ds-hero__pick-field">
@@ -94,7 +84,7 @@ const StartWithASong = ({ variant = "section" }: Props) => {
               onChange={(e) => { setQ(e.target.value); setOpen(true); }}
               onFocus={() => setOpen(true)}
               onKeyDown={(e) => { if (e.key === "Enter" && matches[0]) go(matches[0].title, "search_enter"); }}
-              placeholder="Dark Star, Shakedown Street…"
+              placeholder="Type a song, like Bird Song"
               aria-label="Search for a song"
               type="search"
               enterKeyHint="go"
@@ -120,10 +110,14 @@ const StartWithASong = ({ variant = "section" }: Props) => {
           )}
         </div>
 
-        <Link to="/songbook" className="ds-hero__pick-songbook" onClick={() => captureEvent("landing_songbook_link")}>
-          Or wander the Songbook
-          <span className="ds-hero__pick-chip-arrow" aria-hidden="true">→</span>
-        </Link>
+        <div className="ds-hero__pick-more">
+          <Link to="/songbook" className="ds-hero__pick-link" onClick={() => captureEvent("landing_songbook_link")}>
+            Wander the Songbook
+          </Link>
+          <a href={buildHref} className="ds-hero__pick-link" onClick={onBuild}>
+            Build your setlist
+          </a>
+        </div>
       </section>
     );
   }

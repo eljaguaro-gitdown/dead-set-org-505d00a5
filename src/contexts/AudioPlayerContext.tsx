@@ -505,7 +505,7 @@ export const AudioPlayerProvider = ({ children }: { children: ReactNode }) => {
     audioDebug.log("context", "plan B: a sure thing instead", { song: args.songTitle, failed: failedDate, sure: tape.showDate, reason: args.reason });
     try { captureEvent("plan_b_started", { reason: args.reason, song_id: args.songId ?? null }); } catch { /* never block the tape */ }
     planBForRef.current = { songId: args.songId ?? null, date: failedDate, at: Date.now() };
-    beginTap("plan_b", { songId: tape.songId, title: tape.songTitle, showDate: tape.showDate, hasPrecomputed: true });
+    beginTap("plan_b", { control: "stand_in", songId: tape.songId, title: tape.songTitle, showDate: tape.showDate, hasPrecomputed: true });
     planBTapRef.current = true;
     setPlanB({ key, reason: args.reason, songTitle: args.songTitle, failedDate, sureDate: tape.showDate });
     playSingleRef.current({ ...knownGoodToSlot(tape), streamUrl: tape.streamUrl ?? null });
@@ -773,6 +773,7 @@ export const AudioPlayerProvider = ({ children }: { children: ReactNode }) => {
     // already (beginTap) and this takes it over; otherwise it starts here,
     // which is still inside the handler for every other surface.
     claimTap(surfaceFromPath(from), {
+      control: "song_row",
       slotId: slot.id,
       songId: slot.song.id,
       title: slot.song.title,
@@ -1272,6 +1273,7 @@ export const AudioPlayerProvider = ({ children }: { children: ReactNode }) => {
     const seq = ++playSetlistSeqRef.current;
     const from = currentPath(); // the page Play All was pressed on
     claimTap(surfaceFromPath(from), {
+      control: "play_all",
       slotId: slots[0]?.id ?? null,
       songId: slots[0]?.song.id ?? null,
       title: slots[0]?.song.title ?? null,
@@ -2072,6 +2074,7 @@ export const AudioPlayerProvider = ({ children }: { children: ReactNode }) => {
       engineSlotIdRef.current = null; // force the sync effect to re-anchor
       resolveGenRef.current++;
       audioDebug.log("context", "retry requested", { song: slot.song.title });
+      beginTap(surfaceFromPath(currentPath()), { control: "retry", songId: slot.song.id, title: slot.song.title, showDate: slot.version?.show_date ?? null, hasPrecomputed: false });
       // Drop the resolved URL so playSingle runs the full resolution path
       // again rather than re-loading the same dead address.
       void playSingle(
@@ -2144,7 +2147,9 @@ export const AudioPlayerProvider = ({ children }: { children: ReactNode }) => {
         }
       }
       const slot = st.playlistSlots.find((s) => s.id === slotId);
-      if (slot) void playSingle(slot, { slots: st.playlistSlots, setlistId: st.activeSetlistId });
+      if (!slot) return;
+      beginTap(surfaceFromPath(currentPath()), { control: "player_queue", songId: slot.song.id, title: slot.song.title, showDate: slot.version?.show_date ?? null, hasPrecomputed: !!slot.directTrackUrl });
+      void playSingle(slot, { slots: st.playlistSlots, setlistId: st.activeSetlistId });
     },
     seek: (seconds: number) => {
       if (engineMode === "gapless") engineRef.current?.seek(seconds);

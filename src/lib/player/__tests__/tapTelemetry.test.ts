@@ -147,3 +147,23 @@ describe("surfaceFromPath", () => {
     expect(surfaceFromPath(path)).toBe(surface);
   });
 });
+
+describe("which button", () => {
+  beforeEach(() => resetTaps());
+  const controls = () =>
+    ((window as unknown as { __deadSetTaps?: TapRecord[] }).__deadSetTaps ?? []).map((r) => [r.event, r.control]);
+
+  it("is on the request and on the sound, so a button's success can be counted", () => {
+    beginTap("songbook_spotlight", { control: "home_card" });
+    // The player's own guess never overwrites what the handler said.
+    claimTap("landing_hero", { control: "song_row" });
+    tapFirstSound();
+    expect(controls()).toEqual([["play_requested", "home_card"], ["play_first_sound", "home_card"]]);
+  });
+
+  it("falls back to the player's answer when no handler spoke, and is on a failure too", () => {
+    claimTap("setlist_poster", { control: "play_all" });
+    tapFailed("no_tape");
+    expect(controls()).toEqual([["play_requested", "play_all"], ["play_failed", "play_all"]]);
+  });
+});
