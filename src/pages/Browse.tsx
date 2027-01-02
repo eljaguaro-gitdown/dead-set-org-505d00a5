@@ -216,7 +216,8 @@ const Browse = () => {
           data = [...listed, ...(older ?? [])];
         }
         data = orderBySaves(data, ranking);
-      } else if (sortBy === "most_saved") {
+      } else if (sortBy === "most_saved" && !ranking) {
+        // Couldn't ask. An empty ranking is an answer, and newest first is right for it.
         toast.error("Couldn't sort by saves just now, so here's the newest.");
       }
 

@@ -44,8 +44,8 @@ const SiteHeader = ({ children, large = false }: SiteHeaderProps) => {
       title="Build a setlist with Cosmic Charlie"
     >
       <Sparkles className="w-3.5 h-3.5" />
-      <span className="hidden sm:inline">Build with Cosmic Charlie</span>
-      <span className="sm:hidden">Build</span>
+      <span className="hidden lg:inline">Build with Cosmic Charlie</span>
+      <span className="lg:hidden">Build</span>
     </button>
   ) : null;
   useEffect(() => {
@@ -156,7 +156,7 @@ const SiteHeader = ({ children, large = false }: SiteHeaderProps) => {
       aria-label="Back to My Setlists"
     >
       <ListMusic className="w-3.5 h-3.5" />
-      <span className="text-[10px] sm:text-xs font-mono tracking-wider uppercase hidden sm:inline">My Setlists</span>
+      <span className="text-[10px] sm:text-xs font-mono tracking-wider uppercase hidden lg:inline">My Setlists</span>
     </button>
   ) : null;
 
@@ -192,6 +192,11 @@ const SiteHeader = ({ children, large = false }: SiteHeaderProps) => {
     localStorage.setItem("dead_set_visited", "1");
   }, []);
 
+  // The full row needs about 1050px for a guest and 1420px for an admin. Until it
+  // fits, tablets and sideways phones keep the short row and the menu.
+  const fullRow = user ? "hidden min-[1440px]:flex" : "hidden min-[1100px]:flex";
+  const shortRow = user ? "flex min-[1440px]:hidden" : "flex min-[1100px]:hidden";
+
   return (
     <header className="border-b border-border/50 px-6 sm:px-12 py-4 sm:py-5 flex items-center justify-between">
       <button
@@ -204,11 +209,11 @@ const SiteHeader = ({ children, large = false }: SiteHeaderProps) => {
             large ? "text-xl sm:text-2xl md:text-3xl" : "text-lg sm:text-xl md:text-2xl"
           } ${
             // One line beside Sign in on the narrowest phones (320px).
-            user ? "max-[359px]:sr-only" : "whitespace-nowrap max-[359px]:text-base"
+            user ? "max-[369px]:sr-only sm:max-[1439px]:whitespace-nowrap" : "whitespace-nowrap max-[359px]:text-base"
           } ${
             // Away from home the phone row also holds Build, and the name
             // would run under it. The mark still goes home, and is still named.
-            isMobile && !onHome ? "sr-only" : ""
+            !onHome ? "max-sm:sr-only" : ""
           }`}
         >
           Dead-Set.Org
@@ -217,7 +222,7 @@ const SiteHeader = ({ children, large = false }: SiteHeaderProps) => {
       {(
         <>
           {/* Desktop nav */}
-          <div className="hidden sm:flex items-center gap-4 sm:gap-6">
+          <div className={`${fullRow} items-center gap-4 sm:gap-6`}>
             {nowPlaying}
             {!nowPlaying && returnToSetlistsPill}
             {songbookLink()}
@@ -245,7 +250,7 @@ const SiteHeader = ({ children, large = false }: SiteHeaderProps) => {
           {/* Mobile: persistent top-level actions + hamburger. The Songbook
               lives in the menu here: as a pill it pushed the hamburger, the
               only route to Delete Account, off a 375–390px screen. */}
-          <div className="sm:hidden flex items-center gap-2">
+          <div className={`${shortRow} items-center gap-2`}>
             {/* No room for this and Build at 320px; the browser's Back does the same. */}
             {!nowPlaying && returnToSetlistsPill && (
               <div className={onHome ? "" : "max-[359px]:hidden"}>{returnToSetlistsPill}</div>
