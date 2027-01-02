@@ -64,6 +64,7 @@ const PICKS = [
   { showDate: "1983-10-17", venue: "Olympic Arena", city: null, eraName: null, archiveUrl: null, whyThisVersion: "Never was." },
   { showDate: "1980-05-08", venue: "Glens Falls", city: null, eraName: null, archiveUrl: null, whyThisVersion: "Spring." },
 ];
+let picks = PICKS;
 const inserted: Record<string, unknown[]> = {};
 
 /** `eq` filters by song, so a catalog song and an uncatalogued one differ. */
@@ -92,7 +93,7 @@ vi.mock("@/integrations/supabase/client", () => ({
     from: (t: string) => table(t),
     functions: {
       invoke: (name: string, o: { body: { dates: string[] } }) => {
-        if (name === "ai-deadhead") return Promise.resolve({ data: { linerNotes: "Notes on the Sailor.", versions: PICKS }, error: null });
+        if (name === "ai-deadhead") return Promise.resolve({ data: { linerNotes: "Notes on the Sailor.", versions: picks }, error: null });
         asked.push(o.body.dates);
         return check(o.body.dates);
       },
@@ -114,6 +115,7 @@ const CRATES = /Charlie's going through the crates/;
 beforeEach(() => {
   slug = "lost-sailor";
   mockUser = null;
+  picks = PICKS;
   asked.length = 0;
   for (const k of Object.keys(inserted)) delete inserted[k];
   toastInfo.mockReset();
@@ -196,6 +198,16 @@ describe("Charlie's picks on the song page", () => {
     expect(row("Oct 27, 1979")).toBeNull();
     expect(screen.queryByText(/Notes on the Sailor/)).toBeNull();
   });
+
+  it("takes the last song's notes down when the page moves to another song", async () => {
+    check = answer({});
+    const { rerender } = render(<VersionPicker />);
+    expect(await screen.findByText(/Notes on the Sailor/)).toBeInTheDocument();
+    slug = "althea";
+    rerender(<VersionPicker />);
+    await waitFor(() => expect(row("May 16, 1980")).toBeInTheDocument());
+    expect(screen.queryByText(/Notes on the Sailor/)).toBeNull();
+  });
 });
 
 describe("keeping them as a guide", () => {
@@ -225,5 +237,15 @@ describe("keeping them as a guide", () => {
     expect(asked[1]).toEqual(["1983-10-17"]);
     expect(saved).not.toContain("1983-10-17");
     expect(toastInfo).toHaveBeenCalledWith(expect.stringContaining("Left out 1983-10-17"));
+  });
+
+  it("doesn't save a ruled-out pick back in as the song's first night", async () => {
+    // The catalog's own first_played, picked by Charlie and ruled out.
+    picks = [...PICKS, { ...PICKS[0], showDate: "1979-08-04" }];
+    check = answer({ "1979-08-04": "not_played", "1979-10-27": "played", "1983-10-17": "played", "1980-05-08": "played" });
+    render(<VersionPicker />);
+    const saved = await keep();
+    expect(saved).toContain("1979-10-27");
+    expect(saved).not.toContain("1979-08-04");
   });
 });
